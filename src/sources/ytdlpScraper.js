@@ -151,8 +151,31 @@ export async function fetchYoutubeShortsSearch(query, limit = 10) {
   return entries.slice(0, limit);
 }
 
+async function downloadTikTokViaTikwm(url, outMp4) {
+  const apiRes = await fetch(`https://www.tikwm.com/api/?url=${encodeURIComponent(url)}`, {
+    headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+    signal: AbortSignal.timeout(12_000),
+  });
+  if (!apiRes.ok) throw new Error(`tikwm HTTP ${apiRes.status}`);
+  const json = await apiRes.json();
+  const playUrl = json?.data?.hdplay || json?.data?.play;
+  if (!playUrl || !String(playUrl).startsWith('http')) {
+    throw new Error('tikwm не вернул ссылку на MP4');
+  }
+  const vidRes = await fetch(playUrl, {
+    headers: { 'User-Agent': 'Mozilla/5.0' },
+    signal: AbortSignal.timeout(25_000),
+  });
+  if (!vidRes.ok) throw new Error(`tikwm video HTTP ${vidRes.status}`);
+  const buf = Buffer.from(await vidRes.arrayBuffer());
+  if (buf.length < 80_000) throw new Error('tikwm вернул пустой файл');
+  fs.writeFileSync(outMp4, buf);
+  return outMp4;
+}
+
 /**
- * Downloads a single video URL (Instagram Reel, TikTok, YouTube Shorts, etc.) as MP4 via yt-dlp.
+ * Downloads a single video URL (Instagram Reel, TikTok, YouTube Shorts, etc.) as MP4 via yt-dlp
+ * with automatic TikTok CDN fallback (tikwm) on datacenter IPs.
  */
 export async function downloadWithYtdlp(url, filePrefix, type = 'generic') {
   const safeName = filePrefix.replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -163,6 +186,9 @@ export async function downloadWithYtdlp(url, filePrefix, type = 'generic') {
   const isYtUrl =
     String(type || '').toLowerCase().includes('youtube') ||
     /youtube\.com|youtu\.be/i.test(String(url || ''));
+  const isTtUrl =
+    String(type || '').toLowerCase().includes('tiktok') ||
+    /tiktok\.com/i.test(String(url || ''));
 
   const attemptConfigs = [
     { fmt: 'bv*[ext=mp4][height<=1920]+ba[ext=m4a]/bv*[height<=1920]+ba/b[ext=mp4]/b', useCookies: true, extra: [] },
@@ -207,6 +233,14 @@ export async function downloadWithYtdlp(url, filePrefix, type = 'generic') {
       if (cfg.useCookies && (msg.includes('Sign in to confirm') || msg.includes('not a bot'))) {
         continue;
       }
+    }
+  }
+
+  if (lastErr && isTtUrl) {
+    try {
+      return await downloadTikTokViaTikwm(url, expectedMp4);
+    } catch (fbErr) {
+      console.warn(`[ytdlp] tikwm fallback не сработал для ${url}: ${fbErr.message}`);
     }
   }
 

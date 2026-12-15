@@ -745,17 +745,11 @@ export function createTelegramBot() {
       } else {
         const lines = [
           res.stopped
-            ? `⏹ Остановлено. Выдано уникальных роликов: <b>${res.created.length}</b>`
-            : `✅ Готово! Выдано уникальных роликов: <b>${res.created.length}</b> (больше никому не достанутся).`,
+            ? `⏹ Остановлено. Выдано роликов: <b>${res.created.length}</b>`
+            : `✅ Готово! Выдано роликов: <b>${res.created.length}</b>`,
         ];
-        if (res.errors.length && admin) {
-          lines.push(`⚠️ Предупреждений: ${res.errors.length}`);
-          lines.push(
-            res.errors
-              .slice(0, 3)
-              .map((e) => `• <code>${escapeHtml(e.slice(0, 140))}</code>`)
-              .join('\n')
-          );
+        if (res.errors.length) {
+          console.warn(`[bot] Пропущено доноров (${res.errors.length}):`, res.errors.slice(0, 3).join(' | '));
         }
         await ctx.reply(lines.join('\n'), {
           parse_mode: 'HTML',
