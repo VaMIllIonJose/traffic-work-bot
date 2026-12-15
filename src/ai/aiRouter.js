@@ -92,6 +92,41 @@ function markCooldown(provider, reason) {
   }
 }
 
+let discoveredGeminiModel = null;
+
+async function resolveWorkingGeminiModel(apiKey) {
+  if (discoveredGeminiModel) return discoveredGeminiModel;
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`,
+      { signal: AbortSignal.timeout(8_000) }
+    );
+    if (!res.ok) return null;
+    const json = await res.json();
+    const models = Array.isArray(json?.models) ? json.models : [];
+    const usable = models
+      .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+      .map((m) => String(m.name || '').replace(/^models\//, ''))
+      .filter(Boolean);
+    // Prefer newest flash model (supports fast multimodal vision + text on Free Tier)
+    const preferred =
+      usable.find((n) => /^gemini-3.*flash/i.test(n) && !/thinking|tts|audio|image/i.test(n)) ||
+      usable.find((n) => /^gemini-2\.5-flash-lite/i.test(n)) ||
+      usable.find((n) => /^gemini-flash-latest$/i.test(n)) ||
+      usable.find((n) => /flash/i.test(n) && !/1\.5|2\.0|tts|audio|image|live/i.test(n)) ||
+      usable.find((n) => /flash/i.test(n)) ||
+      usable[0];
+    if (preferred) {
+      discoveredGeminiModel = preferred;
+      console.log(`[aiRouter] Автовыбрана актуальная модель Gemini: ${preferred}`);
+      return preferred;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
 async function callGemini(provider, { prompt, imagePaths = [], timeoutMs = 10_000 }) {
   const parts = [];
   for (const imgPath of imagePaths.slice(0, 2)) {
@@ -102,34 +137,50 @@ async function callGemini(provider, { prompt, imagePaths = [], timeoutMs = 10_00
   }
   parts.push({ text: prompt });
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-    provider.model
-  )}:generateContent?key=${encodeURIComponent(provider.key)}`;
+  const tryModel = async (modelName) => {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+      modelName
+    )}:generateContent?key=${encodeURIComponent(provider.key)}`;
 
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [{ parts }],
-      generationConfig: { temperature: 0.7, maxOutputTokens: 80 },
-    }),
-    signal: AbortSignal.timeout(timeoutMs),
-  });
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ parts }],
+        generationConfig: { temperature: 0.7, maxOutputTokens: 80 },
+      }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
 
-  if (!res.ok) {
-    const body = await res.text().catch(() => '');
-    const err = new Error(`HTTP ${res.status}: ${body.slice(0, 180)}`);
-    err.status = res.status;
+    if (!res.ok) {
+      const body = await res.text().catch(() => '');
+      const err = new Error(`HTTP ${res.status}: ${body.slice(0, 180)}`);
+      err.status = res.status;
+      throw err;
+    }
+
+    const json = await res.json();
+    const text = json?.candidates?.[0]?.content?.parts
+      ?.map((p) => p.text || '')
+      .join(' ')
+      .trim();
+    if (!text) throw new Error('Empty Gemini response');
+    return text;
+  };
+
+  const primaryModel = discoveredGeminiModel || provider.model;
+  try {
+    return await tryModel(primaryModel);
+  } catch (err) {
+    // If configured model returned 404 (deprecated/unavailable), auto-discover latest working Flash model once!
+    if (Number(err?.status) === 404) {
+      const fallbackModel = await resolveWorkingGeminiModel(provider.key);
+      if (fallbackModel && fallbackModel !== primaryModel) {
+        return await tryModel(fallbackModel);
+      }
+    }
     throw err;
   }
-
-  const json = await res.json();
-  const text = json?.candidates?.[0]?.content?.parts
-    ?.map((p) => p.text || '')
-    .join(' ')
-    .trim();
-  if (!text) throw new Error('Empty Gemini response');
-  return text;
 }
 
 async function callOpenAiCompat(provider, { prompt, timeoutMs = 10_000 }) {

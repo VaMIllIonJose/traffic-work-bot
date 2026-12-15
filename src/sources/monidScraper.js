@@ -1,7 +1,7 @@
 import { CONFIG } from '../config.js';
 
 const MONID_RUN_URL = 'https://api.monid.ai/v1/run';
-const CACHE_TTL_MS = 15 * 60 * 1000; // 15 min cache to preserve free 200/day quota
+const CACHE_TTL_MS = 60 * 60 * 1000; // 60 min cache to preserve free 200/day & per-minute rate limit
 const cache = new Map();
 
 export function isMonidEnabled() {
