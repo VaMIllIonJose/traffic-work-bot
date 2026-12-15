@@ -290,7 +290,7 @@ export async function claimViralVideosForUser({
         }));
       }
       if (source.type === 'instagram' && isMonidEnabled()) {
-        const entries = await fetchMonidInstagramReels(source.target, 12);
+        const entries = await fetchMonidInstagramReels(source.target, 20);
         return entries.map((e) => ({
           source,
           kind: 'instagram',
@@ -382,20 +382,27 @@ export async function claimViralVideosForUser({
       shares: c.shares || 0,
     });
   };
-  const fresh = candidates
+  const freshAll = candidates
     .filter((c) => {
       const key = `${String(chatId || 'global')}::${String(c.externalId)}`;
       if (inFlightClaims.has(key) || hasSeenItem(c.source.id, c.externalId, c.url, chatId)) return false;
       if (isGarbageCaption(c.caption)) return false;
       return true;
-    })
+    });
+
+  // Viral threshold: for Instagram/TikTok, strictly prefer 500K+ viral hits whenever available!
+  const viral500k = freshAll.filter((c) => Number(c.views || 0) >= 500_000);
+  const viral150k = freshAll.filter((c) => Number(c.views || 0) >= 150_000);
+  const pool = viral500k.length >= count ? viral500k : viral150k.length >= count ? viral150k : freshAll;
+
+  const fresh = pool
     .map((c) => {
       // Prioritize videos nobody in the team has claimed yet, AND apply weighted jitter
       // among top candidates so different accounts never get the exact same #1 -> #2 -> #3 sequence!
       const alreadyTakenByOther = Boolean(chatId && hasSeenItem(c.source.id, c.externalId, c.url, ''));
       const base = Math.max(1000, rankScore(c));
       const noveltyMult = alreadyTakenByOther ? 0.35 : 1.0;
-      const jitter = 0.65 + Math.random() * 0.70;
+      const jitter = 0.72 + Math.random() * 0.56;
       return { ...c, _sortKey: base * noveltyMult * jitter };
     })
     .sort((a, b) => b._sortKey - a._sortKey);

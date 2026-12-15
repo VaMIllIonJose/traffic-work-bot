@@ -120,7 +120,7 @@ export async function fetchMonidTikTokProfile(handleOrUrl, limit = 15) {
   return normalizeAndSort(output.videos || output.items || output, limit);
 }
 
-export async function fetchMonidInstagramReels(handleOrUrl, limit = 12) {
+export async function fetchMonidInstagramReels(handleOrUrl, limit = 20) {
   const handle = String(handleOrUrl || '')
     .trim()
     .replace(/^https?:\/\/(www\.)?instagram\.com\//i, '')
@@ -128,7 +128,7 @@ export async function fetchMonidInstagramReels(handleOrUrl, limit = 12) {
     .replace(/\/.*$/, '');
   const output = await runMonid('/free/instagram/reels', {
     handle,
-    limit: Math.min(12, Math.max(3, limit)),
+    limit: Math.min(20, Math.max(5, limit)),
   });
   return normalizeAndSort(output.reels || output.videos || output.items || output, limit);
 }
