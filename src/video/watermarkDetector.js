@@ -207,15 +207,19 @@ async function scanImageForWatermarks(imagePath, targetW, targetH, sampleW, samp
   for (const w of words) {
     const text = String(w.text || '').trim();
     const conf = Number(w.confidence ?? 0);
-    if (conf < 35 || text.length < 3) continue;
+    if (text.length < 3) continue;
 
     if (isWatermarkToken(text)) {
+      // Explicit @handles / URLs often have lower OCR confidence (15..34) when semi-transparent over video!
+      if (conf < 15) continue;
       // Give extra horizontal padding if underscore handle or partial '@' was read so full handle is covered
-      const extraX = text.startsWith('@') || text.includes('_') ? 95 : 0;
+      const extraX = text.startsWith('@') || text.includes('_') ? 115 : 0;
       const box = makeBoxFromWord(w, scaleX, scaleY, targetW, targetH, extraX, timeRange);
       if (box) explicitBoxes.push(box);
       continue;
     }
+
+    if (conf < 35) continue;
 
     // Stationary Latin handle candidate (must contain >=4 real ASCII letters to ignore Russian captions / numbers like "2/67")
     const asciiLetters = (text.match(/[a-z]/gi) || []).length;
@@ -517,7 +521,7 @@ export async function detectWatermarkZones(videoPath, meta, activeDurationOverri
             ts: Math.min(dur - 0.5, fullDur * 0.22),
             range: { startSec: 0, endSec: halfT + 0.9 },
             half: 1,
-            passes: ['hi', 'norm'],
+            passes: ['hi', 'semi', 'norm'],
           },
           {
             ts: Math.min(dur - 0.5, fullDur * 0.36),
@@ -529,7 +533,7 @@ export async function detectWatermarkZones(videoPath, meta, activeDurationOverri
             ts: Math.min(dur - 0.5, fullDur * 0.67),
             range: { startSec: Math.max(0, halfT - 0.9), endSec: dur + 1 },
             half: 2,
-            passes: ['hi', 'norm'],
+            passes: ['hi', 'semi', 'norm'],
           },
           {
             ts: Math.min(dur - 0.5, Math.max(halfT + 1.0, dur * 0.78)),
@@ -538,7 +542,7 @@ export async function detectWatermarkZones(videoPath, meta, activeDurationOverri
             passes: ['hi'],
           },
         ].filter((s) => s.ts > 0.2 && s.ts < dur)
-      : [{ ts: dur * 0.5, range: { startSec: 0, endSec: dur + 1 }, half: 1, passes: ['hi', 'inv', 'norm'] }];
+      : [{ ts: dur * 0.5, range: { startSec: 0, endSec: dur + 1 }, half: 1, passes: ['hi', 'semi', 'inv', 'norm'] }];
 
   // Always upscale ~2x (capped at 2000px) so tiny white IG @handles reach crisp OCR cap-height
   const sampleW = Math.min(2000, makeEven(meta.width * 2));
@@ -546,6 +550,7 @@ export async function detectWatermarkZones(videoPath, meta, activeDurationOverri
 
   const passFilters = {
     hi: `scale=${sampleW}:${sampleH},format=gray,negate,eq=contrast=2.2:brightness=0.10`,
+    semi: `scale=${sampleW}:${sampleH},format=gray,negate,eq=contrast=1.9:brightness=-0.12,unsharp=3:3:1.0`,
     inv: `scale=${sampleW}:${sampleH},format=gray,negate,eq=contrast=1.35`,
     norm: `scale=${sampleW}:${sampleH},format=gray,eq=contrast=1.35`,
   };
@@ -795,7 +800,10 @@ async function trackWatermarkTimeWindows(videoPath, meta, dur, zones, isIgDownlo
         }
       }
 
-      if (hits > 0 && hits < nFrames) {
+      // Stationary watermarks on non-IG clips (e.g. semi-transparent TikTok @handles over moving video)
+      // should stay blurred full-duration if they span both halves, rather than flickering off on low NCC!
+      const isFullSpanStationary = !isIgDownloaded && z.startSec <= 0.25 && z.endSec >= dur - 0.5;
+      if (!isFullSpanStationary && hits > 0 && hits < nFrames) {
         trackedFlags.set(z, flags);
         z.timeWindows = boolsToWindows(flags);
       }
