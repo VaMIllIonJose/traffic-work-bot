@@ -172,8 +172,8 @@ async function callOpenAiCompat(provider, { prompt, timeoutMs = 10_000 }) {
  * AI providers with automatic failover on 429/quota/network errors.
  * Returns { text, provider } or null if no provider succeeded.
  */
-export async function generateAiText({ prompt, imagePaths = [], timeoutMs = 9_000 }) {
-  const providers = getConfiguredAiProviders();
+export async function generateAiText({ prompt, imagePaths = [], timeoutMs = 9_000, requireVision = false }) {
+  const providers = getConfiguredAiProviders().filter((p) => (!requireVision || p.supportsVision));
   if (!providers.length) return null;
 
   for (const p of providers) {

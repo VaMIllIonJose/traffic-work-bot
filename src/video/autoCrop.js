@@ -1,6 +1,9 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { CONFIG } from '../config.js';
+import { CONFIG, PATHS } from '../config.js';
+import { generateAiText, isAiRouterEnabled } from '../ai/aiRouter.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -398,6 +401,90 @@ export async function detectActiveVideoCrop(videoPath, meta, cropRegion = 'auto'
   const scaleX = meta.width / sampleW;
   const scaleY = meta.height / sampleH;
 
+async function detectDonorCircleWithVision(videoPath, meta) {
+  if (!isAiRouterEnabled()) return null;
+  if (!meta?.width || !meta?.height || meta.height <= meta.width * 1.15) return null;
+  const tmpDir = path.join(PATHS.data, 'tmp');
+  fs.mkdirSync(tmpDir, { recursive: true });
+  const framePath = path.join(tmpDir, `vision_crop_${Date.now()}.jpg`);
+  try {
+    const ts = Math.max(0.8, Math.min((meta.duration || 6) * 0.42, (meta.duration || 6) - 1.5));
+    await execFileAsync(
+      CONFIG.ffmpegBin,
+      [
+        '-y', '-loglevel', 'error',
+        '-ss', ts.toFixed(2),
+        '-i', videoPath,
+        '-frames:v', '1',
+        '-vf', 'scale=360:-2',
+        '-q:v', '5',
+        framePath,
+      ],
+      { timeout: 8_000 }
+    );
+    if (!fs.existsSync(framePath)) return null;
+
+    const prompt =
+      'Inspect this vertical 9:16 video frame carefully. ' +
+      'Does it contain an inner video inside a circular mask (even with soft/blurred edges) or rounded square placed over a separate background (often with an ad/Playerok banner above it)? ' +
+      'If YES, reply ONLY with JSON: {"circle":true,"cx":0.50,"cy":0.58,"r":0.42} where cx is center X (0..1 of image width), cy is center Y (0..1 of image height), and r is radius as fraction of image WIDTH (0.28..0.50), strictly INSIDE the clean video excluding any ad banner or blurred outer edge. ' +
+      'If it is a normal full-screen video without an inner circle/frame over a background, reply ONLY with: {"circle":false}';
+
+    const aiRes = await generateAiText({ prompt, imagePaths: [framePath], timeoutMs: 9_000, requireVision: true });
+    if (!aiRes?.text) return null;
+    const match = aiRes.text.match(/\{[\s\S]*?\}/);
+    if (!match) return null;
+    const parsed = JSON.parse(match[0]);
+    if (!parsed?.circle) return null;
+
+    const cxNorm = Number(parsed.cx);
+    const cyNorm = Number(parsed.cy);
+    const rNorm = Number(parsed.r);
+    if (
+      !Number.isFinite(cxNorm) ||
+      !Number.isFinite(cyNorm) ||
+      !Number.isFinite(rNorm) ||
+      cxNorm < 0.32 ||
+      cxNorm > 0.68 ||
+      cyNorm < 0.22 ||
+      cyNorm > 0.80 ||
+      rNorm < 0.25 ||
+      rNorm > 0.52
+    ) {
+      return null;
+    }
+
+    const cxPx = cxNorm * meta.width;
+    const cyPx = cyNorm * meta.height;
+    const rInset = rNorm * meta.width * 0.95;
+    const maxConcentricR = Math.min(cxPx, meta.width - cxPx, cyPx, meta.height - cyPx, rInset);
+    const side = makeEven(Math.min(meta.width, meta.height, Math.max(meta.width * 0.45, maxConcentricR * 2)));
+    const cropX = makeEvenCoord(Math.max(0, Math.min(meta.width - side, Math.round(cxPx - side / 2))));
+    const cropY = makeEvenCoord(Math.max(0, Math.min(meta.height - side, Math.round(cyPx - side / 2))));
+
+    console.log(
+      `[autoCrop] Gemini Vision обнаружил кружок донора (cx=${Math.round(cxPx)}, cy=${Math.round(cyPx)}, r=${Math.round(side / 2)}px, provider=${aiRes.provider}) — выравниваю 1:1 строго по центру!`
+    );
+    return {
+      cropX,
+      cropY,
+      cropW: side,
+      cropH: side,
+      splitDetected: false,
+      circleDetected: true,
+      circleCenterX: Math.round(cxPx),
+      circleCenterY: Math.round(cyPx),
+      circleRadius: Math.round(side / 2),
+    };
+  } catch {
+    return null;
+  } finally {
+    try {
+      if (fs.existsSync(framePath)) fs.unlinkSync(framePath);
+    } catch {}
+  }
+}
+
   // Step 0 (auto mode): Detect an existing donor circle mask in 3-channel RGB and align 1:1 concentrically!
   if (cropRegion === 'auto' && rgbFrames.length >= 3) {
     const circle = detectDonorCircleRgb(rgbFrames, sampleW, sampleH);
@@ -434,6 +521,12 @@ export async function detectActiveVideoCrop(videoPath, meta, cropRegion = 'auto'
         circleCenterY: Math.round(cyPx),
         circleRadius: Math.round(side / 2),
       };
+    }
+
+    // Step 0.5: If RGB detector missed a soft/feathered donor circle (like @vovan_tv), ask Gemini Vision!
+    const visionCircle = await detectDonorCircleWithVision(videoPath, meta);
+    if (visionCircle) {
+      return visionCircle;
     }
   }
 
