@@ -147,7 +147,7 @@ async function callGemini(provider, { prompt, imagePaths = [], timeoutMs = 10_00
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         contents: [{ parts }],
-        generationConfig: { temperature: 0.7, maxOutputTokens: 80 },
+        generationConfig: { temperature: 0.7, maxOutputTokens: 512 },
       }),
       signal: AbortSignal.timeout(timeoutMs),
     });

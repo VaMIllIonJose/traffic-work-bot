@@ -261,11 +261,21 @@ async function generateAiVideoHook(inputPath, duration, rawCaption, ocrText) {
     const aiRes = await generateAiText({ prompt, imagePaths: framePaths, timeoutMs: 9_000 });
     if (!aiRes?.text) return null;
     const cleaned = aiRes.text
-      .replace(/["'«»`#]/g, '')
+      .split(/\r?\n/)[0]
+      .replace(/["'«»`*#]/g, '')
       .replace(/\s+/g, ' ')
       .trim()
       .toUpperCase();
-    if (/[А-ЯЁ]/i.test(cleaned) && cleaned.length >= 5 && cleaned.length <= 36) {
+    const words = cleaned.split(/\s+/).filter(Boolean);
+    const lastWord = words[words.length - 1] || '';
+    // Reject truncated/broken fragments (like "ГДЕ КУ") — require >=2 words, >=9 chars, last word >=3 chars
+    if (
+      /[А-ЯЁ]/i.test(cleaned) &&
+      cleaned.length >= 9 &&
+      cleaned.length <= 36 &&
+      words.length >= 2 &&
+      lastWord.length >= 3
+    ) {
       return wrapTwoLines(cleaned, 20);
     }
     return null;
