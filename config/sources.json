@@ -180,6 +180,116 @@
     "notes": "Донор от пользователя — недооценённые мем-ролики из Инсты (Monid.ai без cookies)"
   },
   {
+    "id": "ig_crugomem",
+    "type": "instagram",
+    "category": "memes",
+    "target": "https://www.instagram.com/crugomem/reels/",
+    "label": "Instagram Мемы: @crugomem",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Донор кружков от пользователя (Monid.ai без cookies)"
+  },
+  {
+    "id": "ig_natalieturner7297",
+    "type": "instagram",
+    "category": "memes",
+    "target": "https://www.instagram.com/natalieturner7297/reels/",
+    "label": "Instagram Мемы: @natalieturner7297",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Донор мемов от пользователя (Monid.ai без cookies)"
+  },
+  {
+    "id": "ig_civik_hooo",
+    "type": "instagram",
+    "category": "memes",
+    "target": "https://www.instagram.com/civik.hooo/reels/",
+    "label": "Instagram Мемы: @civik.hooo",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Донор мемов от пользователя (Monid.ai без cookies)"
+  },
+  {
+    "id": "ig_memmer777",
+    "type": "instagram",
+    "category": "memes",
+    "target": "https://www.instagram.com/memmer777/reels/",
+    "label": "Instagram Мемы: @memmer777",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Донор мемов от пользователя (Monid.ai без cookies)"
+  },
+  {
+    "id": "ig_pryanik65",
+    "type": "instagram",
+    "category": "memes",
+    "target": "https://www.instagram.com/pryanik65/reels/",
+    "label": "Instagram Мемы: @pryanik65",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Донор мемов от пользователя (Monid.ai без cookies)"
+  },
+  {
+    "id": "ig_armadillo_8577254",
+    "type": "instagram",
+    "category": "memes",
+    "target": "https://www.instagram.com/armadillo.8577254/reels/",
+    "label": "Instagram Мемы: @armadillo.8577254",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Донор мемов от пользователя (Monid.ai без cookies)"
+  },
+  {
+    "id": "ig_layba97009",
+    "type": "instagram",
+    "category": "memes",
+    "target": "https://www.instagram.com/layba97009/reels/",
+    "label": "Instagram Мемы: @layba97009",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Донор мемов от пользователя (Monid.ai без cookies)"
+  },
+  {
+    "id": "ig_vovan_tv",
+    "type": "instagram",
+    "category": "memes",
+    "target": "https://www.instagram.com/vovan_tv/reels/",
+    "label": "Instagram Мемы: @vovan_tv",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Донор мемов от пользователя (Monid.ai без cookies)"
+  },
+  {
+    "id": "ig_kotenok_krug",
+    "type": "instagram",
+    "category": "memes",
+    "target": "https://www.instagram.com/kotenok.krug/reels/",
+    "label": "Instagram Мемы: @kotenok.krug",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Донор кружков от пользователя (Monid.ai без cookies)"
+  },
+  {
+    "id": "ig_nuggets_krug",
+    "type": "instagram",
+    "category": "memes",
+    "target": "https://www.instagram.com/nuggets.krug/reels/",
+    "label": "Instagram Мемы: @nuggets.krug",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Донор кружков от пользователя (Monid.ai без cookies)"
+  },
+  {
+    "id": "ig_vikushii66",
+    "type": "instagram",
+    "category": "memes",
+    "target": "https://www.instagram.com/vikushii66/reels/",
+    "label": "Instagram Мемы: @vikushii66",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Донор мемов от пользователя (Monid.ai без cookies)"
+  },
+  {
     "id": "tt_search_prikoly",
     "type": "tiktok_search",
     "category": "memes",
