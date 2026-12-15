@@ -1,4 +1,10 @@
 import fs from 'node:fs';
+import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { CONFIG, PATHS } from '../config.js';
+
+const execFileAsync = promisify(execFile);
 
 /**
  * Multi-provider AI Router with automatic failover & quota cooldowns.
@@ -254,4 +260,69 @@ export function getAiRouterStatusText() {
   return providers
     .map((p) => `${p.label}${isOnCooldown(p.id) ? ' ⏳(лимит)' : ' ✅'}`)
     .join(' → ');
+}
+
+/**
+ * Gemini Vision viral quality censor (runs BEFORE heavy FFmpeg render!).
+ * Scores 3 keyframes from 1..10; returns { pass, score, reason } or null if Vision unavailable.
+ */
+export async function evaluateViralQualityWithVision(videoPath, meta, minScore = 7) {
+  if (!isAiRouterEnabled() || !videoPath || !fs.existsSync(videoPath)) return null;
+  const tmpDir = path.join(PATHS.data, 'tmp');
+  fs.mkdirSync(tmpDir, { recursive: true });
+  const dur = Math.max(2, Number(meta?.duration || 10));
+  const stamps = [Math.max(0.5, dur * 0.2), Math.max(1.0, dur * 0.52), Math.max(1.5, dur * 0.82)];
+  const framePaths = [];
+
+  try {
+    for (let i = 0; i < stamps.length; i++) {
+      const f = path.join(tmpDir, `ai_censor_${Date.now()}_${i}.jpg`);
+      await execFileAsync(
+        CONFIG.ffmpegBin,
+        [
+          '-y', '-loglevel', 'error',
+          '-ss', stamps[i].toFixed(2),
+          '-i', videoPath,
+          '-frames:v', '1',
+          '-vf', 'scale=320:-2',
+          '-q:v', '6',
+          f,
+        ],
+        { timeout: 8_000 }
+      );
+      if (fs.existsSync(f)) framePaths.push(f);
+    }
+    if (!framePaths.length) return null;
+
+    const prompt =
+      'Ты жёсткий редактор миллионного TikTok/Reels канала с мемами и приколами. ' +
+      'Посмотри на эти 3 кадра ролика и честно оцени его потенциал залётности от 1 до 10:\n' +
+      '- 1..5: скучно, непонятная фигня, статичный текст/слайд, реклама, треш, странный обрывок без сюжета/юмора;\n' +
+      '- 6: средненько, на грани;\n' +
+      '- 7..10: живая реальная ситуация, смешной скетч, яркий фейл/экшен/животное, хочется досмотреть и переслать другу.\n' +
+      'Верни ТОЛЬКО JSON без пояснений: {"score":8,"reason":"короткая причина на русском"}';
+
+    const aiRes = await generateAiText({
+      prompt,
+      imagePaths: framePaths,
+      timeoutMs: 10_000,
+      requireVision: true,
+    });
+    if (!aiRes?.text) return null;
+    const match = aiRes.text.match(/\{[\s\S]*?\}/);
+    if (!match) return null;
+    const parsed = JSON.parse(match[0]);
+    const score = Number(parsed?.score);
+    if (!Number.isFinite(score) || score < 1 || score > 10) return null;
+    const reason = String(parsed?.reason || '').trim().slice(0, 80);
+    return { pass: score >= minScore, score, reason };
+  } catch {
+    return null;
+  } finally {
+    for (const f of framePaths) {
+      try {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      } catch {}
+    }
+  }
 }

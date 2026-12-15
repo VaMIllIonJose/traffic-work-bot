@@ -10,6 +10,7 @@ import {
 } from '../db.js';
 import { probeVideo } from '../video/probe.js';
 import { isSolidScreenGarbage } from '../video/autoCrop.js';
+import { evaluateViralQualityWithVision } from '../ai/aiRouter.js';
 import { renderVideo } from '../video/renderer.js';
 import { getUserBackground, getUserBackgroundBlur, getUserTemplate, pickUserBanner } from '../userStyles.js';
 import { cleanCaption } from './captionCleaner.js';
@@ -417,6 +418,7 @@ export async function claimViralVideosForUser({
     .sort((a, b) => b._sortKey - a._sortKey);
 
   const created = [];
+  let aiRejectedCount = 0;
   const preferredTpl = chatId ? getUserTemplate(chatId) : null;
 
   for (const cand of fresh) {
@@ -464,27 +466,54 @@ export async function claimViralVideosForUser({
           ? null
           : await isSolidScreenGarbage(rawPath, rawMeta);
 
+      // Gemini Vision quality censor (rejects unfunny/confusing/trash clips <7/10 BEFORE heavy FFmpeg render!)
+      let aiRejectReason = null;
+      if (
+        !tooShortForSketch &&
+        !tooLongForSketch &&
+        !tooShortForMeme &&
+        !tooShortForShock &&
+        !tooLongForMeme &&
+        !garbageReason &&
+        cand.kind !== 'local_folder' &&
+        aiRejectedCount < 4
+      ) {
+        const verdict = await evaluateViralQualityWithVision(rawPath, rawMeta, 7);
+        if (verdict) {
+          console.log(
+            `[aiCensor] ${cand.source.id}/${cand.externalId} => ${verdict.score}/10 (${verdict.reason || 'ok'})`
+          );
+          if (!verdict.pass) {
+            aiRejectedCount++;
+            aiRejectReason = `ИИ-цензор ${verdict.score}/10: ${verdict.reason || 'слабый сюжет'}`;
+          }
+        }
+      }
+
       if (
         tooShortForSketch ||
         tooLongForSketch ||
         tooShortForMeme ||
         tooShortForShock ||
         tooLongForMeme ||
-        Boolean(garbageReason)
+        Boolean(garbageReason) ||
+        Boolean(aiRejectReason)
       ) {
         const reason = tooShortForSketch
           ? `слишком короткий для скетча (${dur.toFixed(1)}с < 13с)`
           : tooLongForSketch
-            ? `слишком длинный для скетча (${dur.toFixed(1)}с > 48с)`
+            ? `слишком длинный для скетча (${dur.toFixed(1)}с > ${CONFIG.maxVideoDurationSec}с)`
             : tooShortForMeme
               ? `слишком короткий обрывок для мема (${dur.toFixed(1)}с < 8с)`
               : tooShortForShock
                 ? `слишком короткий для шок-видео (${dur.toFixed(1)}с < 5.5с)`
                 : tooLongForMeme
-                  ? `слишком длинный для быстрого мема/шока (${dur.toFixed(1)}с > 24с)`
-                  : typeof garbageReason === 'string'
-                    ? garbageReason
-                    : 'текстовый слайд / стоп-картинка';
+                  ? `слишком длинный для мема/шока (${dur.toFixed(1)}с > ${CONFIG.maxVideoDurationSec}с)`
+                  : aiRejectReason
+                    ? aiRejectReason
+                    : typeof garbageReason === 'string'
+                      ? garbageReason
+                      : 'текстовый слайд / стоп-картинка';
         console.log(`[collector] Пропущен (${reason}): ${cand.source.id}/${cand.externalId}`);
         createItem({
           sourceId: cand.source.id,
