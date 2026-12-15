@@ -1,0 +1,252 @@
+{
+  "defaultTemplate": "triple_circle",
+  "topHookTexts": [
+    "ОТПРАВЬ ДРУГУ",
+    "СКИНЬ ДРУГУ",
+    "ДОСМОТРИ ДО КОНЦА",
+    "СКИНЬ ТОМУ САМОМУ",
+    "ОТМЕТЬ ДРУГА",
+    "ЖИЗА НА 100%"
+  ],
+  "output": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 30
+  },
+  "templates": {
+    "sketch_clean": {
+      "name": "Скетч 9:16 на весь экран (как в презентации)",
+      "description": "Полноэкранный вертикальный скетч без кружков и паркура: лёгкий зум 1.04x + цветокоррекция + блюр чужих @ников + баннер/мидролл Playerok.",
+      "mode": "sketch_clean",
+      "zoom": 1.04,
+      "playerokStandardY": 60,
+      "banner": {
+        "source": "rotate",
+        "width": 920,
+        "y": 1520
+      }
+    },
+    "rounded_card": {
+      "name": "Скруглённая карточка + фон + Playerok (стиль @chamel1x)",
+      "description": "Чистый 0-й кадр эстетичного фона -> плавный fade-in скруглённой карточки (не режет головы и верхний текст!) + баннер Playerok сверху.",
+      "mode": "rounded_card",
+      "background": "assets/backgrounds/parkour/parkour_sunset_1.mp4",
+      "card": {
+        "width": 960,
+        "height": 1080,
+        "radius": 90,
+        "y": 500
+      },
+      "playerokStandardWidth": 800,
+      "playerokStandardY": 135,
+      "banner": {
+        "source": "rotate",
+        "width": 840,
+        "y": 140
+      }
+    },
+    "triple_circle": {
+      "name": "Стиль @lampa.krugi — кружок + тонкие кольца + Playerok",
+      "description": "Чистый 0-й кадр фона -> плавный fade-in крупного кружка с приколом (920px), маленьких полупрозрачных колец (430px) без чёрного пятна и Playerok сверху.",
+      "mode": "triple_circle",
+      "background": "assets/backgrounds/parkour/parkour_sunset_1.mp4",
+      "secondaryVideo": "rings_rotate",
+      "topCircle": {
+        "diameter": 920,
+        "y": 340
+      },
+      "bottomCircle": {
+        "diameter": 430,
+        "y": 1445
+      },
+      "playerokStandardWidth": 920,
+      "playerokStandardY": 0,
+      "banner": {
+        "source": "rotate",
+        "width": 840,
+        "y": 120
+      }
+    },
+    "triple_square": {
+      "name": "Квадрат (для субтитров) + закат + кольца + Playerok",
+      "description": "Тот же золотой закат, чистые кольца снизу и Playerok, но сам ролик в аккуратном скруглённом квадрате 920×920 — субтитры никогда не обрезаются.",
+      "mode": "triple_square",
+      "background": "assets/backgrounds/parkour/parkour_sunset_1.mp4",
+      "secondaryVideo": "rings_rotate",
+      "topCircle": {
+        "diameter": 920,
+        "y": 340,
+        "radius": 40
+      },
+      "bottomCircle": {
+        "diameter": 430,
+        "y": 1445
+      },
+      "playerokStandardWidth": 920,
+      "playerokStandardY": 0,
+      "banner": {
+        "source": "rotate",
+        "width": 840,
+        "y": 120
+      }
+    },
+    "yt_reaction": {
+      "name": "YouTube Реакция + Кружок + Фон + Кольца",
+      "description": "Сверху реакция (430px), по центру ровный кружок 860px на выбранном фоне (с блюром), жёлтая подпись по теме, кольца снизу и баннер.",
+      "mode": "yt_reaction",
+      "background": "assets/backgrounds/parkour/parkour_sunset_1.mp4",
+      "secondaryVideo": "rings_rotate",
+      "reactionMaster": "assets/backgrounds/reactions/master_water_1.mp4",
+      "reactionSfx": "assets/backgrounds/reactions/master_water_1_sfx.m4a",
+      "reactionLaughAtSec": 18.5,
+      "topHeight": 430,
+      "topCircle": {
+        "diameter": 860,
+        "y": 465
+      },
+      "bottomCircle": {
+        "diameter": 410,
+        "y": 1480
+      },
+      "playerokStandardWidth": 820,
+      "playerokStandardY": 315,
+      "banner": {
+        "source": "rotate",
+        "width": 820,
+        "y": 315
+      }
+    },
+    "yt_reaction_square": {
+      "name": "YouTube Реакция + Квадрат + Фон + Кольца",
+      "description": "То же самое, но прикол в аккуратном скруглённом квадрате 860x860 — идеально, если в ролике есть субтитры.",
+      "mode": "yt_reaction_square",
+      "background": "assets/backgrounds/parkour/parkour_sunset_1.mp4",
+      "secondaryVideo": "rings_rotate",
+      "reactionMaster": "assets/backgrounds/reactions/master_water_1.mp4",
+      "reactionSfx": "assets/backgrounds/reactions/master_water_1_sfx.m4a",
+      "reactionLaughAtSec": 18.5,
+      "topHeight": 430,
+      "topCircle": {
+        "diameter": 860,
+        "y": 465,
+        "radius": 40
+      },
+      "bottomCircle": {
+        "diameter": 410,
+        "y": 1480
+      },
+      "playerokStandardWidth": 820,
+      "playerokStandardY": 315,
+      "banner": {
+        "source": "rotate",
+        "width": 820,
+        "y": 315
+      }
+    },
+    "satisfying_split": {
+      "name": "Живой фон-залипалка + прикол + баннер сверху",
+      "description": "Сверху зона под баннер Playerok, по центру сам ролик-прикол (без чёрных полос), снизу и на фоне — живое залипательное видео (слайм/мыло/паркур).",
+      "mode": "satisfying_split",
+      "background": "satisfying_rotate",
+      "videoBox": {
+        "maxWidth": 1040,
+        "maxHeight": 860,
+        "y": 470
+      },
+      "banner": {
+        "source": "rotate",
+        "width": 920,
+        "y": 90
+      }
+    },
+    "blur_banner": {
+      "name": "Размытый фон + баннер снизу",
+      "description": "Размытый и затемнённый фон из самого видео, чёткий ролик по центру, ваш баннер внизу.",
+      "mode": "blur_bg",
+      "videoBox": {
+        "maxWidth": 1040,
+        "maxHeight": 1280,
+        "y": 170
+      },
+      "blurSigma": 28,
+      "bgDarken": -0.18,
+      "banner": {
+        "source": "rotate",
+        "width": 960,
+        "y": 1540
+      }
+    },
+    "square_cut": {
+      "name": "Вырезка квадрата + свой фон + баннер",
+      "description": "Вырезает центральный квадрат из донора (отсекая чужие верхние/нижние баннеры), ставит на ваш фон и добавляет ваш баннер.",
+      "mode": "square_cut",
+      "background": "assets/backgrounds/default-bg.png",
+      "crop": {
+        "widthRatio": 1.0,
+        "heightRatio": 1.0,
+        "yOffsetRatio": 0.0
+      },
+      "videoBox": {
+        "size": 980,
+        "y": 290
+      },
+      "banner": {
+        "source": "rotate",
+        "width": 960,
+        "y": 1460
+      }
+    },
+    "circle_cut": {
+      "name": "Вырезка кружка + свой фон + баннер",
+      "description": "Вырезает центральную область в форме круга с ровными краями, ставит на ваш фон и добавляет ваш баннер.",
+      "mode": "circle_cut",
+      "background": "assets/backgrounds/default-bg.png",
+      "crop": {
+        "widthRatio": 1.0,
+        "heightRatio": 1.0,
+        "yOffsetRatio": 0.0
+      },
+      "videoBox": {
+        "diameter": 900,
+        "y": 320
+      },
+      "banner": {
+        "source": "rotate",
+        "width": 960,
+        "y": 1450
+      }
+    },
+    "cover_banner": {
+      "name": "9:16 целиком + перекрытие чужого баннера",
+      "description": "Оставляет вертикальный ролик 9:16 на весь экран и перекрывает нижнюю зону (чужой баннер) подложкой и вашим баннером.",
+      "mode": "cover_banner",
+      "coverZone": {
+        "enabled": true,
+        "y": 1480,
+        "height": 440,
+        "color": "0x0B0F1A@0.96"
+      },
+      "banner": {
+        "source": "rotate",
+        "width": 960,
+        "y": 1560
+      }
+    },
+    "clean_source": {
+      "name": "Чистый исходник (ТГ) + свой фон + баннер",
+      "description": "Для чистых видео из Telegram любых пропорций: аккуратно вписывает ролик на ваш фон 9:16 и добавляет баннер снизу.",
+      "mode": "custom_bg",
+      "background": "assets/backgrounds/default-bg.png",
+      "videoBox": {
+        "maxWidth": 1000,
+        "maxHeight": 1240,
+        "y": 190
+      },
+      "banner": {
+        "source": "rotate",
+        "width": 960,
+        "y": 1520
+      }
+    }
+  }
+}

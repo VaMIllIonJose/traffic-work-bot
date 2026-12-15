@@ -1,0 +1,12 @@
+node_modules
+.env
+.git
+bin/yt-dlp.exe
+data/raw
+data/rendered
+data/approved
+data/tmp
+data/local_pool
+data/*.sqlite*
+*.log
+*.zip

@@ -1,0 +1,206 @@
+import fs from 'node:fs';
+
+/**
+ * Multi-provider AI Router with automatic failover & quota cooldowns.
+ * Priority order (only configured keys are used):
+ *   1. Gemini API (GEMINI_API_KEY or comma-separated GEMINI_API_KEYS) — supports Vision + Text!
+ *   2. OpenRouter API (OPENROUTER_API_KEY) — supports free/cheap models
+ *   3. Groq API (GROQ_API_KEY) — ultra-fast Llama 3.3 / Qwen
+ *
+ * When any key hits 429 / quota exceeded / auth error, it is placed on cooldown
+ * and the router seamlessly falls back to the next provider without breaking the bot.
+ */
+
+const COOLDOWN_MS = 30 * 60 * 1000; // 30 minutes cooldown after 429 / quota error
+const cooldownMap = new Map();
+let quotaAlertCallback = null;
+
+export function setAiQuotaAlertHandler(fn) {
+  quotaAlertCallback = typeof fn === 'function' ? fn : null;
+}
+
+function getGeminiKeys() {
+  const multi = String(process.env.GEMINI_API_KEYS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const single = String(process.env.GEMINI_API_KEY || '').trim();
+  if (single && !multi.includes(single)) multi.unshift(single);
+  return multi;
+}
+
+export function getConfiguredAiProviders() {
+  const list = [];
+  getGeminiKeys().forEach((key, idx) => {
+    list.push({
+      id: `gemini_${idx + 1}`,
+      type: 'gemini',
+      label: `Gemini #${idx + 1}`,
+      key,
+      model: (process.env.GEMINI_MODEL || 'gemini-2.0-flash').trim(),
+      supportsVision: true,
+    });
+  });
+
+  const openrouterKey = (process.env.OPENROUTER_API_KEY || '').trim();
+  if (openrouterKey) {
+    list.push({
+      id: 'openrouter',
+      type: 'openai_compat',
+      label: 'OpenRouter',
+      key: openrouterKey,
+      endpoint: 'https://openrouter.ai/api/v1/chat/completions',
+      model: (process.env.OPENROUTER_MODEL || 'google/gemini-2.0-flash-exp:free').trim(),
+      supportsVision: false,
+    });
+  }
+
+  const groqKey = (process.env.GROQ_API_KEY || '').trim();
+  if (groqKey) {
+    list.push({
+      id: 'groq',
+      type: 'openai_compat',
+      label: 'Groq',
+      key: groqKey,
+      endpoint: 'https://api.groq.com/openai/v1/chat/completions',
+      model: (process.env.GROQ_MODEL || 'llama-3.3-70b-versatile').trim(),
+      supportsVision: false,
+    });
+  }
+
+  return list;
+}
+
+export function isAiRouterEnabled() {
+  return getConfiguredAiProviders().length > 0;
+}
+
+function isOnCooldown(providerId) {
+  const until = cooldownMap.get(providerId) || 0;
+  return Date.now() < until;
+}
+
+function markCooldown(provider, reason) {
+  cooldownMap.set(provider.id, Date.now() + COOLDOWN_MS);
+  console.warn(`[aiRouter] ${provider.label} временно отключён на 30 мин (${reason})`);
+  if (quotaAlertCallback) {
+    try {
+      quotaAlertCallback(provider, reason);
+    } catch {
+      // ignore alert errors
+    }
+  }
+}
+
+async function callGemini(provider, { prompt, imagePaths = [], timeoutMs = 10_000 }) {
+  const parts = [];
+  for (const imgPath of imagePaths.slice(0, 2)) {
+    if (imgPath && fs.existsSync(imgPath)) {
+      const b64 = fs.readFileSync(imgPath).toString('base64');
+      parts.push({ inline_data: { mime_type: 'image/jpeg', data: b64 } });
+    }
+  }
+  parts.push({ text: prompt });
+
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    provider.model
+  )}:generateContent?key=${encodeURIComponent(provider.key)}`;
+
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents: [{ parts }],
+      generationConfig: { temperature: 0.7, maxOutputTokens: 80 },
+    }),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+
+  if (!res.ok) {
+    const body = await res.text().catch(() => '');
+    const err = new Error(`HTTP ${res.status}: ${body.slice(0, 180)}`);
+    err.status = res.status;
+    throw err;
+  }
+
+  const json = await res.json();
+  const text = json?.candidates?.[0]?.content?.parts
+    ?.map((p) => p.text || '')
+    .join(' ')
+    .trim();
+  if (!text) throw new Error('Empty Gemini response');
+  return text;
+}
+
+async function callOpenAiCompat(provider, { prompt, timeoutMs = 10_000 }) {
+  const headers = {
+    Authorization: `Bearer ${provider.key}`,
+    'Content-Type': 'application/json',
+  };
+  if (provider.id === 'openrouter') {
+    headers['HTTP-Referer'] = 'https://bothost.ru';
+    headers['X-Title'] = 'TRAFFIC WORK Bot';
+  }
+
+  const res = await fetch(provider.endpoint, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      model: provider.model,
+      messages: [{ role: 'user', content: prompt }],
+      temperature: 0.7,
+      max_tokens: 80,
+    }),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+
+  if (!res.ok) {
+    const body = await res.text().catch(() => '');
+    const err = new Error(`HTTP ${res.status}: ${body.slice(0, 180)}`);
+    err.status = res.status;
+    throw err;
+  }
+
+  const json = await res.json();
+  const text = String(json?.choices?.[0]?.message?.content || '').trim();
+  if (!text) throw new Error(`Empty ${provider.label} response`);
+  return text;
+}
+
+/**
+ * Generates short text (optionally with vision keyframes on Gemini) across all configured
+ * AI providers with automatic failover on 429/quota/network errors.
+ * Returns { text, provider } or null if no provider succeeded.
+ */
+export async function generateAiText({ prompt, imagePaths = [], timeoutMs = 9_000 }) {
+  const providers = getConfiguredAiProviders();
+  if (!providers.length) return null;
+
+  for (const p of providers) {
+    if (isOnCooldown(p.id)) continue;
+    try {
+      const text =
+        p.type === 'gemini'
+          ? await callGemini(p, { prompt, imagePaths, timeoutMs })
+          : await callOpenAiCompat(p, { prompt, timeoutMs });
+      return { text, provider: p.label };
+    } catch (err) {
+      const status = Number(err?.status || 0);
+      const msg = String(err?.message || err);
+      if (status === 429 || status === 402 || status === 403 || /quota|rate|limit|exhausted/i.test(msg)) {
+        markCooldown(p, `HTTP ${status || 'limit'}`);
+      } else {
+        console.warn(`[aiRouter] ${p.label} ошибка: ${msg.slice(0, 140)} — переключаюсь на следующий API`);
+      }
+    }
+  }
+  return null;
+}
+
+export function getAiRouterStatusText() {
+  const providers = getConfiguredAiProviders();
+  if (!providers.length) return 'Локальный режим (без AI API ключей)';
+  return providers
+    .map((p) => `${p.label}${isOnCooldown(p.id) ? ' ⏳(лимит)' : ' ✅'}`)
+    .join(' → ');
+}

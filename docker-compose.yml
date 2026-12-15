@@ -1,0 +1,11 @@
+services:
+  video-factory:
+    build: .
+    container_name: traffic-work-bot
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - ./assets:/app/assets
+      - ./config:/app/config
+      - ./data:/app/data

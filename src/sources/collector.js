@@ -1,0 +1,651 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { CONFIG, PATHS, ROOT_DIR } from '../config.js';
+import {
+  getSources,
+  hasSeenItem,
+  createItem,
+  getItemById,
+  updateItem,
+} from '../db.js';
+import { probeVideo } from '../video/probe.js';
+import { isSolidScreenGarbage } from '../video/autoCrop.js';
+import { renderVideo } from '../video/renderer.js';
+import { getUserBackground, getUserBackgroundBlur, getUserTemplate, pickUserBanner } from '../userStyles.js';
+import { cleanCaption } from './captionCleaner.js';
+import { fetchTelegramChannelVideos, downloadTelegramVideo } from './telegramPublic.js';
+import {
+  fetchProfileEntries,
+  fetchYoutubeShortsSearch,
+  downloadWithYtdlp,
+} from './ytdlpScraper.js';
+import {
+  computeViralEngagementScore,
+  fetchMonidInstagramReels,
+  fetchMonidTikTokProfile,
+  fetchMonidTikTokSearch,
+  isMonidEnabled,
+} from './monidScraper.js';
+
+const GARBAGE_CAPTION_RE =
+  /(?:#слайдшоу|#цитаты|#фото|#гороскоп|#психология|#новости|#мотивация|#аффирмации|#таро|#реклама|будьте бдительны|подпишись на тг|переходи в профиль чтобы купить)/i;
+
+function isGarbageCaption(caption = '') {
+  return GARBAGE_CAPTION_RE.test(String(caption || ''));
+}
+
+function safeSlug(str) {
+  return String(str || 'item').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 60);
+}
+
+// Serialize FFmpeg renders so simultaneous team requests never overload CPU/RAM on a local PC
+let renderChain = Promise.resolve();
+export function runSerializedRender(fn) {
+  const next = renderChain.then(fn, fn);
+  renderChain = next.catch(() => {});
+  return next;
+}
+
+// In-memory reservation set prevents two concurrent users from ever claiming the same candidate
+const inFlightClaims = new Set();
+
+function resolveUserRenderOverrides(chatId, fallbackTemplate) {
+  if (!chatId) {
+    return {
+      templateId: fallbackTemplate,
+      bannerOverride: null,
+      backgroundOverride: null,
+      backgroundBlurPct: 0,
+    };
+  }
+  return {
+    templateId: getUserTemplate(chatId) || fallbackTemplate,
+    bannerOverride: pickUserBanner(chatId),
+    backgroundOverride: getUserBackground(chatId),
+    backgroundBlurPct: getUserBackgroundBlur(chatId),
+  };
+}
+
+/**
+ * Processes an already downloaded raw video file through FFmpeg renderer and stores it in DB.
+ */
+export async function processRawVideo({
+  sourceId,
+  externalId,
+  url = '',
+  caption = '',
+  rawPath,
+  templateId,
+  blurPreset = null,
+  assignedTo = '',
+  views = 0,
+  offerMode = 'playerok_auto',
+}) {
+  const meta = await probeVideo(rawPath);
+  const overrides = resolveUserRenderOverrides(assignedTo, templateId);
+  const chosenTemplate = templateId || overrides.templateId;
+  const minDur = chosenTemplate === 'yt_reaction' ? Math.max(12, CONFIG.minVideoDurationSec) : CONFIG.minVideoDurationSec;
+  if (meta.duration < minDur) {
+    throw new Error(`Видео слишком короткое для ${chosenTemplate} (${meta.duration.toFixed(1)}s < ${minDur}s)`);
+  }
+  if (chosenTemplate === 'yt_reaction' && meta.duration > 33) {
+    throw new Error(`Видео слишком длинное для ${chosenTemplate} (${meta.duration.toFixed(1)}s > 33s — нужен 12–33с под дубль со сплёвыванием воды)`);
+  }
+  const outFileName = `${Date.now()}_${safeSlug(sourceId)}_${safeSlug(externalId)}_${safeSlug(chosenTemplate)}.mp4`;
+  const renderedPath = path.join(PATHS.rendered, outFileName);
+
+  const result = await runSerializedRender(() =>
+    renderVideo({
+      inputPath: rawPath,
+      outputPath: renderedPath,
+      templateId: chosenTemplate,
+      bannerOverride:
+        offerMode === 'none' || ['playerok_midroll', 'playerok_standard'].includes(offerMode)
+          ? null
+          : overrides.bannerOverride,
+      backgroundOverride: overrides.backgroundOverride,
+      backgroundBlurPct: overrides.backgroundBlurPct,
+      blurPreset,
+      offerMode,
+      caption,
+      sourceId,
+    })
+  );
+
+  const item = createItem({
+    sourceId,
+    externalId,
+    url,
+    caption: cleanCaption(caption),
+    rawPath,
+    renderedPath: result.outputPath,
+    templateId: result.templateId,
+    bannerUsed: result.bannerPath ? path.basename(result.bannerPath) : '',
+    status: 'pending_mod',
+    assignedTo: String(assignedTo || ''),
+    views: Number(views) || 0,
+    renderOptions: { offerMode, blurPreset: result.blurMode, cropRegion: 'auto' },
+  });
+
+  item._blurZonesCount = result.blurZonesCount;
+  item._blurMode = result.blurMode;
+  item._offerReason = result.offerReason || '';
+  return item;
+}
+
+/**
+ * Re-renders an existing DB item with a different template and/or blur preset.
+ */
+export function rerenderItem(itemId, newTemplateId = null, blurPreset = null, cropRegion = null, offerOverride = null) {
+  return runSerializedRender(() => rerenderItemNow(itemId, newTemplateId, blurPreset, cropRegion, offerOverride));
+}
+
+async function rerenderItemNow(itemId, newTemplateId, blurPreset, cropRegion, offerOverride) {
+  const item = getItemById(itemId);
+  if (!item) throw new Error(`Запись #${itemId} не найдена`);
+  if (!item.raw_path || !fs.existsSync(item.raw_path)) {
+    throw new Error(`Исходный файл для записи #${itemId} не найден`);
+  }
+
+  const targetTemplate = newTemplateId || item.template_id;
+  const saved = JSON.parse(item.render_options || '{}');
+  const previousOffer = item.banner_used?.includes('instagram') ? 'playerok_standard'
+    : item.banner_used?.startsWith('banner_') ? 'playerok_midroll' : 'playerok_auto';
+  const offerMode =
+    offerOverride || saved.offerMode || previousOffer || 'playerok_standard';
+  const selectedBlur = blurPreset ?? saved.blurPreset ?? null;
+  const selectedCrop = cropRegion ?? saved.cropRegion ?? 'auto';
+  const overrides = resolveUserRenderOverrides(item.assigned_to, targetTemplate);
+  const outFileName = `${Date.now()}_item${item.id}_${safeSlug(targetTemplate)}.mp4`;
+  const renderedPath = path.join(PATHS.rendered, outFileName);
+
+  const result = await renderVideo({
+      inputPath: item.raw_path,
+      outputPath: renderedPath,
+      templateId: targetTemplate,
+      bannerOverride:
+        offerMode === 'none' || ['playerok_midroll', 'playerok_standard'].includes(offerMode)
+          ? null
+          : overrides.bannerOverride,
+      backgroundOverride: overrides.backgroundOverride,
+      backgroundBlurPct: overrides.backgroundBlurPct,
+      blurPreset: selectedBlur,
+      cropRegion: selectedCrop,
+      offerMode,
+      caption: item.caption || '',
+      sourceId: item.source_id || '',
+    });
+
+  const updated = updateItem(item.id, {
+    rendered_path: result.outputPath,
+    template_id: result.templateId,
+    banner_used: result.bannerPath ? path.basename(result.bannerPath) : '',
+    render_options: JSON.stringify({ offerMode, blurPreset: result.blurMode, cropRegion: selectedCrop }),
+    status: 'pending_mod',
+    approved_path: '',
+  });
+
+  if (item.rendered_path && item.rendered_path !== renderedPath && fs.existsSync(item.rendered_path)) {
+    try {
+      fs.unlinkSync(item.rendered_path);
+    } catch {
+      // ignore cleanup error
+    }
+  }
+
+  updated._blurZonesCount = result.blurZonesCount;
+  updated._blurMode = result.blurMode;
+  updated._offerReason = result.offerReason || '';
+  return updated;
+}
+
+/**
+ * Scans enabled RU sources, ranks ALL unseen candidates globally by view count (most viral first!),
+ * and claims `count` UNIQUE videos exclusively for `chatId` so no two users ever get the same clip.
+ */
+export async function claimViralVideosForUser({
+  chatId,
+  count = 1,
+  onlyTypes = null,
+  onlySourceIds = null,
+  categoryFilter = null,
+  templateOverride = null,
+  offerMode = 'playerok_auto',
+  onItemReady,
+  onProgress,
+  shouldStop,
+}) {
+  let sources = getSources(true);
+  // Private local folder (local_pool) is strictly admin-only
+  const isAdminUser = CONFIG.adminChatId && String(chatId) === String(CONFIG.adminChatId);
+  if (!isAdminUser) {
+    sources = sources.filter((s) => s.type !== 'local_folder');
+  }
+  if (categoryFilter) {
+    sources = sources.filter((s) => (s.category || 'memes') === categoryFilter);
+  }
+  if (Array.isArray(onlyTypes) && onlyTypes.length) {
+    sources = sources.filter((s) => onlyTypes.includes(s.type));
+  }
+  if (Array.isArray(onlySourceIds) && onlySourceIds.length) {
+    sources = sources.filter((s) => onlySourceIds.includes(s.id));
+  }
+
+  const candidates = [];
+  const errors = [];
+
+  if (onProgress) {
+    await onProgress(`🔥 Ищу самые популярные RU-видео (${sources.length} источников)...`);
+  }
+
+  // Gather viral candidates from all selected sources in parallel!
+  const fetchResults = await Promise.allSettled(
+    sources.map(async (source) => {
+      if (source.type === 'telegram') {
+        const posts = await fetchTelegramChannelVideos(source.target, 30);
+        return posts.map((p) => ({
+          source,
+          kind: 'telegram',
+          externalId: p.externalId,
+          url: p.postUrl,
+          downloadUrl: p.videoUrl,
+          caption: p.caption,
+          views: p.views || 0,
+        }));
+      }
+      if (source.type === 'tiktok_search') {
+        if (!isMonidEnabled()) return [];
+        const entries = await fetchMonidTikTokSearch(source.target, 15);
+        return entries.map((e) => ({
+          source,
+          kind: 'tiktok',
+          externalId: e.externalId,
+          url: e.url,
+          downloadUrl: e.url,
+          caption: e.caption,
+          views: e.views || 0,
+          likes: e.likes || 0,
+          comments: e.comments || 0,
+          shares: e.shares || 0,
+          score: e.score || 0,
+        }));
+      }
+      if (source.type === 'youtube_search') {
+        const entries = await fetchYoutubeShortsSearch(source.target, 12);
+        return entries.map((e) => ({
+          source,
+          kind: 'youtube',
+          externalId: e.externalId,
+          url: e.url,
+          downloadUrl: e.url,
+          caption: e.caption,
+          views: e.views || 0,
+        }));
+      }
+      if (source.type === 'instagram' && isMonidEnabled()) {
+        const entries = await fetchMonidInstagramReels(source.target, 12);
+        return entries.map((e) => ({
+          source,
+          kind: 'instagram',
+          externalId: e.externalId,
+          url: e.url,
+          downloadUrl: e.url,
+          caption: e.caption,
+          views: e.views || 0,
+          likes: e.likes || 0,
+          comments: e.comments || 0,
+          shares: e.shares || 0,
+          score: e.score || 0,
+        }));
+      }
+      if (source.type === 'tiktok' && isMonidEnabled()) {
+        const entries = await fetchMonidTikTokProfile(source.target, 12);
+        return entries.map((e) => ({
+          source,
+          kind: 'tiktok',
+          externalId: e.externalId,
+          url: e.url,
+          downloadUrl: e.url,
+          caption: e.caption,
+          views: e.views || 0,
+          likes: e.likes || 0,
+          comments: e.comments || 0,
+          shares: e.shares || 0,
+          score: e.score || 0,
+        }));
+      }
+      if (source.type === 'local_folder') {
+        const dirPath = path.isAbsolute(source.target)
+          ? source.target
+          : path.resolve(ROOT_DIR, source.target);
+        if (!fs.existsSync(dirPath)) return [];
+        const exts = new Set(['.mp4', '.mov', '.mkv', '.webm']);
+        const files = fs
+          .readdirSync(dirPath)
+          .filter((f) => exts.has(path.extname(f).toLowerCase()))
+          .sort();
+        return files.map((fileName) => {
+          const full = path.join(dirPath, fileName);
+          return {
+            source,
+            kind: 'local_folder',
+            externalId: fileName,
+            url: `local://${fileName}`,
+            downloadUrl: full,
+            caption: '',
+            views: 0,
+          };
+        });
+      }
+      if (source.type === 'instagram' || source.type === 'tiktok' || source.type === 'youtube') {
+        const entries = await fetchProfileEntries(source.target, source.type, 10);
+        return entries.map((e) => ({
+          source,
+          kind: source.type,
+          externalId: e.externalId,
+          url: e.url,
+          downloadUrl: e.url,
+          caption: e.caption,
+          views: e.views || 0,
+        }));
+      }
+      return [];
+    })
+  );
+
+  for (let i = 0; i < fetchResults.length; i++) {
+    const res = fetchResults[i];
+    if (res.status === 'fulfilled') {
+      candidates.push(...res.value);
+    } else {
+      errors.push(`[${sources[i].id}] ${res.reason?.message || res.reason}`);
+    }
+  }
+
+  // Filter strictly to videos NEVER claimed by any user across ANY source,
+  // and rank by REAL engagement (comments + shares + likes + views), NOT raw clickbait views alone!
+  const rankScore = (c) => {
+    const isDirectChannel = ['youtube', 'instagram', 'tiktok'].includes(c.source.type);
+    if (isDirectChannel && (!c.views || c.views === 0) && (!c.likes || c.likes === 0)) return 2_000_000;
+    if (c.score > 0) return c.score;
+    return computeViralEngagementScore({
+      views: c.views || 0,
+      likes: c.likes || 0,
+      comments: c.comments || 0,
+      shares: c.shares || 0,
+    });
+  };
+  const fresh = candidates
+    .filter((c) => {
+      const key = `${String(chatId || 'global')}::${String(c.externalId)}`;
+      if (inFlightClaims.has(key) || hasSeenItem(c.source.id, c.externalId, c.url, chatId)) return false;
+      if (isGarbageCaption(c.caption)) return false;
+      return true;
+    })
+    .map((c) => {
+      // Prioritize videos nobody in the team has claimed yet, AND apply weighted jitter
+      // among top candidates so different accounts never get the exact same #1 -> #2 -> #3 sequence!
+      const alreadyTakenByOther = Boolean(chatId && hasSeenItem(c.source.id, c.externalId, c.url, ''));
+      const base = Math.max(1000, rankScore(c));
+      const noveltyMult = alreadyTakenByOther ? 0.35 : 1.0;
+      const jitter = 0.65 + Math.random() * 0.70;
+      return { ...c, _sortKey: base * noveltyMult * jitter };
+    })
+    .sort((a, b) => b._sortKey - a._sortKey);
+
+  const created = [];
+  const preferredTpl = chatId ? getUserTemplate(chatId) : null;
+
+  for (const cand of fresh) {
+    if (created.length >= count || (shouldStop && shouldStop())) break;
+
+    const claimKey = `${String(chatId || 'global')}::${String(cand.externalId)}`;
+    if (inFlightClaims.has(claimKey) || hasSeenItem(cand.source.id, cand.externalId, cand.url, chatId)) {
+      continue;
+    }
+    inFlightClaims.add(claimKey);
+
+    try {
+      if (onProgress) {
+        const statsParts = [];
+        if (cand.views) statsParts.push(`${formatCompactViews(cand.views)} просм.`);
+        if (cand.comments) statsParts.push(`${formatCompactViews(cand.comments)} комм.`);
+        if (cand.shares) statsParts.push(`${formatCompactViews(cand.shares)} реп.`);
+        const viewsHint = statsParts.length ? ` (${statsParts.join(', ')})` : '';
+        await onProgress(
+          `🎬 Монтирую топ-ролик из ${cand.source.label || cand.source.id}${viewsHint}...`
+        );
+      }
+
+      const rawPath =
+        cand.kind === 'local_folder'
+          ? cand.downloadUrl
+          : cand.kind === 'telegram'
+            ? await downloadTelegramVideo(cand.downloadUrl, `${cand.source.id}_${cand.externalId}`)
+            : await downloadWithYtdlp(cand.downloadUrl, `${cand.source.id}_${cand.externalId}`, cand.kind);
+
+      if (shouldStop && shouldStop()) break;
+
+      // Auto-reject static stock photos, white text-card memes, black slides, and too-short clips!
+      const rawMeta = await probeVideo(rawPath);
+      const dur = Number(rawMeta.duration || 0);
+      if (offerMode === 'playerok_midroll' && dur < 5) continue;
+      const tooShortForSketch = categoryFilter === 'sketches' && dur < 13.0;
+      const tooLongForSketch = categoryFilter === 'sketches' && dur > 48;
+      const tooShortForMeme = categoryFilter === 'memes' && dur < 8.0;
+      const tooShortForShock = categoryFilter === 'shock' && dur < 5.5;
+      const tooLongForMeme = (categoryFilter === 'memes' || categoryFilter === 'shock') && dur > 24;
+      const garbageReason =
+        tooShortForSketch || tooLongForSketch || tooShortForMeme || tooShortForShock || tooLongForMeme
+          ? null
+          : await isSolidScreenGarbage(rawPath, rawMeta);
+
+      if (
+        tooShortForSketch ||
+        tooLongForSketch ||
+        tooShortForMeme ||
+        tooShortForShock ||
+        tooLongForMeme ||
+        Boolean(garbageReason)
+      ) {
+        const reason = tooShortForSketch
+          ? `слишком короткий для скетча (${dur.toFixed(1)}с < 13с)`
+          : tooLongForSketch
+            ? `слишком длинный для скетча (${dur.toFixed(1)}с > 48с)`
+            : tooShortForMeme
+              ? `слишком короткий обрывок для мема (${dur.toFixed(1)}с < 8с)`
+              : tooShortForShock
+                ? `слишком короткий для шок-видео (${dur.toFixed(1)}с < 5.5с)`
+                : tooLongForMeme
+                  ? `слишком длинный для быстрого мема/шока (${dur.toFixed(1)}с > 24с)`
+                  : typeof garbageReason === 'string'
+                    ? garbageReason
+                    : 'текстовый слайд / стоп-картинка';
+        console.log(`[collector] Пропущен (${reason}): ${cand.source.id}/${cand.externalId}`);
+        createItem({
+          sourceId: cand.source.id,
+          externalId: cand.externalId,
+          url: cand.url,
+          caption: cand.caption,
+          rawPath: '',
+          renderedPath: '',
+          templateId: preferredTpl || cand.source.template,
+          status: 'rejected',
+          assignedTo: String(chatId || ''),
+          views: cand.views,
+        });
+        try {
+          if (cand.kind !== 'local_folder' && fs.existsSync(rawPath)) fs.unlinkSync(rawPath);
+        } catch {
+          // ignore
+        }
+        continue;
+      }
+
+      const item = await processRawVideo({
+        sourceId: cand.source.id,
+        externalId: cand.externalId,
+        url: cand.url,
+        caption: cand.caption,
+        rawPath,
+        templateId: templateOverride || preferredTpl || cand.source.template,
+        assignedTo: chatId,
+        views: cand.views,
+        offerMode,
+      });
+
+      created.push(item);
+      if (onItemReady) await onItemReady(item);
+    } catch (err) {
+      errors.push(`[${cand.source.id}/${cand.externalId}] ${err.message}`);
+    } finally {
+      inFlightClaims.delete(claimKey);
+    }
+  }
+
+  return {
+    sourcesChecked: sources.length,
+    candidatesFound: fresh.length,
+    created,
+    errors,
+    stopped: Boolean(shouldStop && shouldStop()),
+  };
+}
+
+export function formatCompactViews(n) {
+  const num = Number(n) || 0;
+  if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(1)}M`;
+  if (num >= 1_000) return `${(num / 1_000).toFixed(1)}K`;
+  return String(num);
+}
+
+/**
+ * Legacy helper for CLI `npm run collect` (claims viral videos globally).
+ */
+export async function collectAllEnabledSources(
+  maxItemsPerSource = CONFIG.maxItemsPerSource,
+  { onItemReady, onProgress, shouldStop, onlyTypes = null, chatId = '' } = {}
+) {
+  return claimViralVideosForUser({
+    chatId,
+    count: maxItemsPerSource,
+    onlyTypes,
+    onItemReady,
+    onProgress,
+    shouldStop,
+  });
+}
+
+/**
+ * On-demand viral YouTube Shorts search from Telegram command (/yt <query>).
+ */
+export async function searchAndIngestYoutubeShorts(
+  query,
+  count = 2,
+  templateId = 'cover_banner',
+  onItemReady,
+  chatId = ''
+) {
+  const entries = await fetchYoutubeShortsSearch(query, count * 5);
+  const created = [];
+  const errors = [];
+  const sourceId = 'yt_manual_search';
+  const preferredTpl = chatId ? getUserTemplate(chatId) : null;
+
+  for (const entry of entries) {
+    if (created.length >= count) break;
+    const claimKey = `${String(chatId || 'global')}::${sourceId}::${entry.externalId}`;
+    if (inFlightClaims.has(claimKey) || hasSeenItem(sourceId, entry.externalId, entry.url, chatId)) continue;
+    inFlightClaims.add(claimKey);
+    try {
+      const rawPath = await downloadWithYtdlp(entry.url, `ytq_${entry.externalId}`, 'youtube');
+      const item = await processRawVideo({
+        sourceId,
+        externalId: entry.externalId,
+        url: entry.url,
+        caption: entry.caption,
+        rawPath,
+        templateId: preferredTpl || templateId,
+        assignedTo: chatId,
+        views: entry.views,
+      });
+      created.push(item);
+      if (onItemReady) await onItemReady(item);
+    } catch (err) {
+      errors.push(`[${entry.externalId}] ${err.message}`);
+    } finally {
+      inFlightClaims.delete(claimKey);
+    }
+  }
+  return { created, errors };
+}
+
+/**
+ * On-demand viral TikTok search via Monid.ai (/tt <query>).
+ */
+export async function searchAndIngestTikTok(
+  query,
+  count = 2,
+  templateId = 'blur_banner',
+  onItemReady,
+  chatId = ''
+) {
+  const entries = await fetchMonidTikTokSearch(query, count * 6);
+  const created = [];
+  const errors = [];
+  const sourceId = 'tt_manual_search';
+  const preferredTpl = chatId ? getUserTemplate(chatId) : null;
+
+  for (const entry of entries) {
+    if (created.length >= count) break;
+    const claimKey = `${String(chatId || 'global')}::${sourceId}::${entry.externalId}`;
+    if (inFlightClaims.has(claimKey) || hasSeenItem(sourceId, entry.externalId, entry.url, chatId)) continue;
+    inFlightClaims.add(claimKey);
+    try {
+      const rawPath = await downloadWithYtdlp(entry.url, `ttq_${entry.externalId}`, 'tiktok');
+      const item = await processRawVideo({
+        sourceId,
+        externalId: entry.externalId,
+        url: entry.url,
+        caption: entry.caption,
+        rawPath,
+        templateId: preferredTpl || templateId,
+        assignedTo: chatId,
+        views: entry.views,
+      });
+      created.push(item);
+      if (onItemReady) await onItemReady(item);
+    } catch (err) {
+      errors.push(`[${entry.externalId}] ${err.message}`);
+    } finally {
+      inFlightClaims.delete(claimKey);
+    }
+  }
+  return { created, errors };
+}
+
+/**
+ * Handles a direct URL dropped by a user into Telegram bot.
+ */
+export async function ingestDirectUrl(url, templateId, chatId = '') {
+  const externalId = `url_${Date.now()}`;
+  const lower = url.toLowerCase();
+  const type = lower.includes('instagram')
+    ? 'instagram'
+    : lower.includes('tiktok')
+      ? 'tiktok'
+      : lower.includes('youtube') || lower.includes('youtu.be')
+        ? 'youtube'
+        : 'generic';
+
+  const rawPath = await downloadWithYtdlp(url, externalId, type);
+  return processRawVideo({
+    sourceId: 'manual_url',
+    externalId,
+    url,
+    caption: '',
+    rawPath,
+    templateId,
+    assignedTo: chatId,
+  });
+}

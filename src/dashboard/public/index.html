@@ -1,0 +1,789 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TRAFFIC WORK — 30-дневный учёт и контроль команды</title>
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --card: #121826;
+      --card-hover: #171f31;
+      --border: #1f293d;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --green: #22c55e;
+      --yellow: #f59e0b;
+      --red: #ef4444;
+      --blue: #3b82f6;
+      --purple: #a855f7;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 20px;
+      line-height: 1.45;
+    }
+    .container { max-width: 1480px; margin: 0 auto; }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    h1 { font-size: 22px; font-weight: 700; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .day-pill {
+      background: #1e293b;
+      color: #cbd5e1;
+      font-size: 13px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-weight: 600;
+    }
+    .btn {
+      background: var(--blue);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 9px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: opacity .15s, transform .1s;
+    }
+    .btn:hover { opacity: 0.9; }
+    .btn:active { transform: scale(0.98); }
+    .btn-sm { padding: 5px 9px; font-size: 12px; }
+    .btn-green { background: #16a34a; }
+    .btn-purple { background: #7c3aed; }
+    .btn-ghost { background: #1e293b; color: #e2e8f0; }
+    .btn-danger { background: #dc2626; }
+
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .kpi {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+    }
+    .kpi-label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }
+    .kpi-value { font-size: 26px; font-weight: 700; margin-top: 4px; }
+    .kpi-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+    .team-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .team-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      min-width: 210px;
+      cursor: pointer;
+      transition: border-color .15s;
+    }
+    .team-card.active { border-color: var(--blue); background: #151e32; }
+    .team-name { font-weight: 700; font-size: 14px; margin-bottom: 3px; }
+    .team-stat { font-size: 12px; color: var(--muted); }
+
+    .toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .filters { display: flex; gap: 7px; flex-wrap: wrap; }
+    .tab {
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      padding: 7px 13px;
+      border-radius: 999px;
+      font-size: 12px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    .tab.active {
+      background: var(--blue);
+      border-color: var(--blue);
+      color: #fff;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+      gap: 14px;
+      margin-bottom: 24px;
+    }
+    .ch-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .ch-card.status-done { border-left: 4px solid var(--green); }
+    .ch-card.status-progress { border-left: 4px solid var(--yellow); }
+    .ch-card.status-zero { border-left: 4px solid var(--red); }
+
+    .ch-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .ch-name { font-size: 15px; font-weight: 700; }
+    .badges { display: flex; flex-wrap: wrap; gap: 6px; }
+    .badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: #1e293b;
+      color: #cbd5e1;
+    }
+    .badge.copy { cursor: pointer; border: 1px dashed #334155; }
+    .badge.copy:hover { border-color: #60a5fa; color: #fff; }
+    .badge.ig { background: #3b1734; color: #f472b6; }
+    .badge.tt { background: #142b33; color: #22d3ee; }
+    .badge.yt { background: #3b1414; color: #f87171; }
+    .badge.offer { background: #172554; color: #93c5fd; }
+    .badge.warn { background: #451a03; color: #fbbf24; }
+
+    .status-pill {
+      font-size: 12px;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .pill-done { background: rgba(34,197,94,0.16); color: #4ade80; }
+    .pill-progress { background: rgba(245,158,11,0.16); color: #fbbf24; }
+    .pill-zero { background: rgba(239,68,68,0.16); color: #f87171; }
+
+    .bar-wrap { background: #0f172a; border-radius: 999px; height: 8px; overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 999px; transition: width .2s; }
+    .ch-meta { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+    .ch-notes { font-size: 12px; color: #cbd5e1; background: #0f172a; padding: 7px 10px; border-radius: 8px; }
+    .ch-actions { display: flex; gap: 6px; margin-top: auto; padding-top: 4px; flex-wrap: wrap; }
+
+    /* 30-day Excel-like matrix */
+    .matrix-wrap {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: auto;
+      margin-bottom: 24px;
+      max-height: 70vh;
+    }
+    table.matrix {
+      border-collapse: collapse;
+      width: 100%;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+    table.matrix th, table.matrix td {
+      border: 1px solid #1e293b;
+      padding: 7px 9px;
+      text-align: center;
+    }
+    table.matrix thead th {
+      position: sticky;
+      top: 0;
+      background: #0f172a;
+      color: #cbd5e1;
+      z-index: 5;
+      font-weight: 700;
+    }
+    table.matrix th.sticky-col, table.matrix td.sticky-col {
+      position: sticky;
+      left: 0;
+      background: #121826;
+      z-index: 4;
+      text-align: left;
+      min-width: 240px;
+      box-shadow: 2px 0 8px rgba(0,0,0,0.35);
+    }
+    table.matrix thead th.sticky-col { z-index: 6; background: #0f172a; }
+    table.matrix th.today-col { background: #1e3a8a !important; color: #fff !important; }
+    td.day-cell {
+      cursor: pointer;
+      min-width: 44px;
+      font-weight: 700;
+      user-select: none;
+      transition: transform .08s, background .12s;
+    }
+    td.day-cell:hover { outline: 2px solid var(--blue); outline-offset: -2px; }
+    td.day-cell.c-zero { color: #475569; background: #0d1320; }
+    td.day-cell.c-prog { color: #fbbf24; background: rgba(245, 158, 11, 0.16); }
+    td.day-cell.c-done { color: #4ade80; background: rgba(34, 197, 94, 0.22); }
+    td.day-cell.c-today { box-shadow: inset 0 0 0 1px rgba(96, 165, 250, 0.65); }
+
+    .matrix-hint {
+      font-size: 12px;
+      color: var(--muted);
+      padding: 10px 14px;
+      border-bottom: 1px solid #1e293b;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .bottom-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    @media (max-width: 860px) { .bottom-grid { grid-template-columns: 1fr; } }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+    }
+    .panel h2 { font-size: 15px; margin-bottom: 10px; }
+    .log-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 7px 0;
+      border-bottom: 1px solid #1e293b;
+      font-size: 12px;
+      gap: 10px;
+    }
+    .log-item:last-child { border-bottom: none; }
+
+    .modal-bg {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.7);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 100;
+    }
+    .modal-bg.open { display: flex; }
+    .modal {
+      background: #131b2c;
+      border: 1px solid #2a3954;
+      border-radius: 14px;
+      padding: 20px;
+      width: 100%;
+      max-width: 500px;
+      max-height: 92vh;
+      overflow-y: auto;
+    }
+    .modal h3 { margin-bottom: 12px; font-size: 18px; }
+    .field { margin-bottom: 11px; }
+    .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    .field input, .field select, .field textarea {
+      width: 100%;
+      background: #0b101d;
+      border: 1px solid #2a3954;
+      color: var(--text);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 13px;
+    }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: #16a34a;
+      color: #fff;
+      padding: 9px 15px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      display: none;
+      z-index: 200;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>🚀 TRAFFIC WORK — CRM Аккаунтов <span class="day-pill" id="dayPill">Сегодня</span></h1>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <a class="btn btn-purple" href="/api/export.xlsx" download="TRAFFIC_WORK_30days.xlsx">📥 Скачать Excel (.xlsx)</a>
+        <button class="btn btn-ghost" onclick="loadState()">🔄 Обновить</button>
+        <button class="btn" onclick="openModal()">+ Добавить аккаунт</button>
+      </div>
+    </header>
+
+    <div class="kpis" id="kpis"></div>
+    <div class="team-strip" id="teamStrip"></div>
+
+    <div class="toolbar">
+      <div class="filters" id="filters">
+        <button class="tab active" data-filter="all">Все аккаунты</button>
+        <button class="tab" data-filter="zero">🔴 0 сегодня</button>
+        <button class="tab" data-filter="progress">🟡 В процессе</button>
+        <button class="tab" data-filter="done">✅ Норма закрыта</button>
+        <button class="tab" data-filter="instagram">📸 Instagram</button>
+        <button class="tab" data-filter="tiktok">🎵 TikTok</button>
+        <button class="tab" data-filter="youtube">▶️ YouTube</button>
+      </div>
+      <div class="filters" id="viewSwitcher">
+        <button class="tab active" data-view="matrix" onclick="setView('matrix')">📅 Таблица 30 дней</button>
+        <button class="tab" data-view="cards" onclick="setView('cards')">🗂 Карточки на сегодня</button>
+      </div>
+    </div>
+
+    <div id="matrixView"></div>
+    <div class="grid" id="channelGrid" style="display:none;"></div>
+
+    <div class="bottom-grid">
+      <div class="panel">
+        <h2>📋 Последние выкладки</h2>
+        <div id="logsList"></div>
+      </div>
+      <div class="panel">
+        <h2>🎬 Одобренные ролики (data/approved)</h2>
+        <div id="approvedList"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-bg" id="modalBg">
+    <div class="modal">
+      <h3 id="modalTitle">Новый аккаунт</h3>
+      <input type="hidden" id="fId" />
+      <div class="field" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+        <div>
+          <label>Ответственный (кто ведёт)</label>
+          <input id="fOwner" placeholder="Ярик / Сотрудник #1 / Сотрудник #2" />
+        </div>
+        <div>
+          <label>Площадка</label>
+          <select id="fPlatform">
+            <option value="instagram">Instagram Reels</option>
+            <option value="tiktok">TikTok</option>
+            <option value="youtube">YouTube Shorts</option>
+          </select>
+        </div>
+      </div>
+      <div class="field" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+        <div>
+          <label>Ник аккаунта (@handle)</label>
+          <input id="fHandle" placeholder="@allandemont_kzn" />
+        </div>
+        <div>
+          <label>Привязанный Gmail</label>
+          <input id="fEmail" placeholder="example@gmail.com" />
+        </div>
+      </div>
+      <div class="field">
+        <label>Название в списке</label>
+        <input id="fName" placeholder="Например: Playerok Reels #1" />
+      </div>
+      <div class="field" style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px;">
+        <div>
+          <label>Ниша</label>
+          <input id="fNiche" placeholder="Приколы" value="Приколы" />
+        </div>
+        <div>
+          <label>Оффер</label>
+          <input id="fOffer" placeholder="Playerok" value="Playerok" />
+        </div>
+        <div>
+          <label>План в день</label>
+          <input id="fGoal" type="number" min="1" max="20" value="3" />
+        </div>
+      </div>
+      <div class="field" style="display:grid; grid-template-columns:1fr 2fr; gap:10px;">
+        <div>
+          <label>Выдано видео</label>
+          <input id="fGiven" type="number" min="0" value="0" />
+        </div>
+        <div>
+          <label>Заметки</label>
+          <input id="fNotes" placeholder="Например: 3 видео в день, перерыв 3 часа" />
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" onclick="closeModal()">Отмена</button>
+        <button class="btn btn-green" onclick="saveChannel()">Сохранить</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast">Скопировано</div>
+
+  <script>
+    let STATE = null;
+    let ACTIVE_FILTER = 'all';
+    let ACTIVE_OWNER = 'all';
+    let ACTIVE_VIEW = 'matrix';
+
+    document.getElementById('filters').addEventListener('click', (e) => {
+      const btn = e.target.closest('.tab');
+      if (!btn) return;
+      document.querySelectorAll('#filters .tab').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      ACTIVE_FILTER = btn.dataset.filter;
+      render();
+    });
+
+    function setView(view) {
+      ACTIVE_VIEW = view;
+      document.querySelectorAll('#viewSwitcher .tab').forEach((b) => {
+        b.classList.toggle('active', b.dataset.view === view);
+      });
+      render();
+    }
+
+    function selectOwner(owner) {
+      ACTIVE_OWNER = ACTIVE_OWNER === owner ? 'all' : owner;
+      render();
+    }
+
+    function esc(s) {
+      return String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function copyText(val, label) {
+      if (!val) return;
+      navigator.clipboard?.writeText(val);
+      const t = document.getElementById('toast');
+      t.textContent = `Скопировано: ${label || val}`;
+      t.style.display = 'block';
+      setTimeout(() => { t.style.display = 'none'; }, 1400);
+    }
+
+    function platformBadge(p) {
+      if (p === 'instagram') return '<span class="badge ig">📸 Instagram</span>';
+      if (p === 'tiktok') return '<span class="badge tt">🎵 TikTok</span>';
+      return '<span class="badge yt">▶️ YouTube</span>';
+    }
+
+    async function loadState() {
+      const res = await fetch('/api/state');
+      STATE = await res.json();
+      render();
+    }
+
+    function render() {
+      if (!STATE) return;
+      document.getElementById('dayPill').textContent = `Сегодня: ${STATE.day}`;
+
+      const chs = STATE.channels;
+      const doneCh = chs.filter((c) => c.today_count >= c.daily_goal).length;
+      const zeroCh = chs.filter((c) => c.today_count === 0).length;
+      const sumDone = chs.reduce((a, c) => a + c.today_count, 0);
+      const sumGoal = chs.reduce((a, c) => a + c.daily_goal, 0);
+      const sumGiven = chs.reduce((a, c) => a + Number(c.videos_given || 0), 0);
+      const sumTotal = chs.reduce((a, c) => a + c.total_count, 0);
+
+      document.getElementById('kpis').innerHTML = `
+        <div class="kpi">
+          <div class="kpi-label">Выложено сегодня</div>
+          <div class="kpi-value" style="color:${sumDone >= sumGoal && sumGoal > 0 ? '#4ade80' : '#f8fafc'}">${sumDone} / ${sumGoal}</div>
+          <div class="kpi-sub">план на сегодня по сетке</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Контроль выдачи (всего)</div>
+          <div class="kpi-value" style="color:#c084fc">${sumTotal} / ${sumGiven}</div>
+          <div class="kpi-sub">выложено из выданных тобой</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Закрыли норму сегодня</div>
+          <div class="kpi-value" style="color:#4ade80">${doneCh} / ${chs.length}</div>
+          <div class="kpi-sub">без выкладки сегодня: ${zeroCh}</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Готовых видео в боте</div>
+          <div class="kpi-value" style="color:#60a5fa">${STATE.approved.length}</div>
+          <div class="kpi-sub">одобрено в data/approved</div>
+        </div>
+      `;
+
+      // Per-person summary strip
+      const byOwner = {};
+      for (const c of chs) {
+        const ow = (c.owner || 'Без владельца').trim();
+        if (!byOwner[ow]) byOwner[ow] = { accounts: 0, today: 0, goal: 0, given: 0, total: 0 };
+        byOwner[ow].accounts += 1;
+        byOwner[ow].today += c.today_count;
+        byOwner[ow].goal += c.daily_goal;
+        byOwner[ow].given += Number(c.videos_given || 0);
+        byOwner[ow].total += c.total_count;
+      }
+      document.getElementById('teamStrip').innerHTML =
+        `<div class="team-card ${ACTIVE_OWNER === 'all' ? 'active' : ''}" onclick="selectOwner('all')">
+          <div class="team-name">👥 Вся команда (${chs.length})</div>
+          <div class="team-stat">Сегодня: <b>${sumDone}/${sumGoal}</b> • Выдано: <b>${sumGiven}</b></div>
+        </div>` +
+        Object.entries(byOwner)
+          .map(([ow, st]) => `
+            <div class="team-card ${ACTIVE_OWNER === ow ? 'active' : ''}" onclick="selectOwner('${esc(ow)}')">
+              <div class="team-name">👤 ${esc(ow)} (${st.accounts})</div>
+              <div class="team-stat">Сегодня: <b>${st.today}/${st.goal}</b> • Выдано: <b>${st.given}</b> • Выложено: <b>${st.total}</b></div>
+            </div>
+          `)
+          .join('');
+
+      const filtered = chs.filter((c) => {
+        if (ACTIVE_OWNER !== 'all' && (c.owner || 'Без владельца').trim() !== ACTIVE_OWNER) return false;
+        if (ACTIVE_FILTER === 'zero') return c.today_count === 0;
+        if (ACTIVE_FILTER === 'progress') return c.today_count > 0 && c.today_count < c.daily_goal;
+        if (ACTIVE_FILTER === 'done') return c.today_count >= c.daily_goal;
+        if (['instagram', 'tiktok', 'youtube'].includes(ACTIVE_FILTER)) return c.platform === ACTIVE_FILTER;
+        return true;
+      });
+
+      const matrixEl = document.getElementById('matrixView');
+      const gridEl = document.getElementById('channelGrid');
+
+      if (ACTIVE_VIEW === 'matrix') {
+        matrixEl.style.display = 'block';
+        gridEl.style.display = 'none';
+        renderMatrix(filtered, matrixEl);
+      } else {
+        matrixEl.style.display = 'none';
+        gridEl.style.display = 'grid';
+        renderCards(filtered, gridEl);
+      }
+
+      document.getElementById('logsList').innerHTML = STATE.logs.length
+        ? STATE.logs.slice(0, 15).map((l) => `
+            <div class="log-item">
+              <div><b>${esc(l.channel_name)}</b> <span style="color:#94a3b8">(${esc(l.offer)})</span></div>
+              <span style="color:#94a3b8;white-space:nowrap">${esc(l.day)}</span>
+            </div>`).join('')
+        : '<div style="color:#94a3b8;font-size:13px;">Отметок пока нет — кликни по дню в таблице или «+1 Выложено» на карточке!</div>';
+
+      document.getElementById('approvedList').innerHTML = STATE.approved.length
+        ? STATE.approved.slice(0, 12).map((a) => `
+            <div class="log-item">
+              <div><b>#${a.itemId}</b> <code>${esc(a.videoFile)}</code></div>
+              <span class="badge">${esc(a.templateId)}</span>
+            </div>`).join('')
+        : '<div style="color:#94a3b8;font-size:13px;">Одобренные в боте ролики появятся здесь.</div>';
+    }
+
+    function renderMatrix(filtered, container) {
+      const m = STATE.matrix || { days: [], counts: {} };
+      const days = m.days || [];
+      const counts = m.counts || {};
+
+      const headerCols = days.map((d, idx) => {
+        const isToday = d === STATE.day;
+        const dd = d.slice(8, 10) + '.' + d.slice(5, 7);
+        return `<th class="${isToday ? 'today-col' : ''}" title="${d}">Д${idx + 1}<br><span style="font-weight:400;font-size:10px;opacity:.8">${dd}</span></th>`;
+      }).join('');
+
+      const rowsHtml = filtered.length
+        ? filtered.map((c) => {
+            const cMap = counts[String(c.id)] || {};
+            const dayCells = days.map((d) => {
+              const cnt = Number(cMap[d] || 0);
+              const isToday = d === STATE.day;
+              const cls = cnt >= c.daily_goal ? 'c-done' : cnt > 0 ? 'c-prog' : 'c-zero';
+              const label = cnt >= c.daily_goal ? `✅${cnt}` : cnt > 0 ? `${cnt}/${c.daily_goal}` : '·';
+              return `<td class="day-cell ${cls} ${isToday ? 'c-today' : ''}" onclick="addPublish(${c.id}, '${d}')" oncontextmenu="event.preventDefault(); undoPublish(${c.id}, '${d}')" title="${d}: ЛКМ +1 выкладка, ПКМ -1 отмена">${label}</td>`;
+            }).join('');
+
+            return `
+              <tr>
+                <td class="sticky-col">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                    <div>
+                      <b>${esc(c.name)}</b> ${platformBadge(c.platform)}
+                      <div style="font-size:11px;color:#94a3b8;margin-top:2px;">
+                        👤 <b>${esc(c.owner || '—')}</b>
+                        ${c.handle ? ` • <span style="color:#38bdf8;cursor:pointer" onclick="copyText('${esc(c.handle)}','Ник')">${esc(c.handle)}</span>` : ''}
+                      </div>
+                      ${c.email ? `<div style="font-size:11px;color:#a5b4fc;cursor:pointer" onclick="copyText('${esc(c.email)}','Gmail')">📧 ${esc(c.email)}</div>` : ''}
+                    </div>
+                    <button class="btn btn-ghost btn-sm" onclick="editChannel(${c.id})" title="Редактировать">✏️</button>
+                  </div>
+                </td>
+                <td>${esc(c.offer)}<br><span style="font-size:10px;color:#94a3b8">${esc(c.niche)}</span></td>
+                <td><b>${c.daily_goal}</b>/д</td>
+                <td>
+                  <div style="display:flex;align-items:center;justify-content:center;gap:4px;">
+                    <button class="btn btn-ghost btn-sm" onclick="adjustGiven(${c.id}, -1)">-</button>
+                    <b style="min-width:24px;color:#c084fc">${Number(c.videos_given || 0)}</b>
+                    <button class="btn btn-purple btn-sm" onclick="adjustGiven(${c.id}, 1)" title="Отметить: выдал ещё 1 видео">+1</button>
+                  </div>
+                  <div style="font-size:10px;color:#94a3b8;margin-top:2px;">выложено: ${c.total_count}</div>
+                </td>
+                ${dayCells}
+              </tr>
+            `;
+          }).join('')
+        : `<tr><td colspan="${days.length + 4}" style="padding:20px;color:#94a3b8;">По выбранному фильтру аккаунтов нет.</td></tr>`;
+
+      container.innerHTML = `
+        <div class="matrix-wrap">
+          <div class="matrix-hint">
+            <span>💡 <b>ЛКМ по дню</b> = отметить <b>+1 выложено</b> &nbsp;|&nbsp; <b>ПКМ по дню</b> = <b>-1 отмена</b> &nbsp;|&nbsp; Нажми на <b>@ник</b> или <b>Gmail</b> чтобы скопировать</span>
+            <span>Старт 30-дневного цикла: <b>${esc(m.startDay || STATE.day)}</b></span>
+          </div>
+          <table class="matrix">
+            <thead>
+              <tr>
+                <th class="sticky-col">Аккаунт / Ответственный / @Ник / Gmail</th>
+                <th>Оффер / Ниша</th>
+                <th>Норма</th>
+                <th>Выдано тобой</th>
+                ${headerCols}
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    function renderCards(filtered, container) {
+      container.innerHTML = filtered.length
+        ? filtered.map((c) => {
+            const pct = Math.min(100, Math.round((c.today_count / c.daily_goal) * 100));
+            const statusClass = c.today_count >= c.daily_goal ? 'status-done' : c.today_count > 0 ? 'status-progress' : 'status-zero';
+            const pill = c.today_count >= c.daily_goal
+              ? '<span class="status-pill pill-done">✅ Выполнено</span>'
+              : c.today_count > 0
+                ? `<span class="status-pill pill-progress">🟡 ${c.today_count} / ${c.daily_goal}</span>`
+                : `<span class="status-pill pill-zero">🔴 0 / ${c.daily_goal}</span>`;
+            const barColor = c.today_count >= c.daily_goal ? '#22c55e' : c.today_count > 0 ? '#f59e0b' : '#ef4444';
+
+            return `
+              <div class="ch-card ${statusClass}">
+                <div class="ch-top">
+                  <div class="ch-name">${esc(c.name)}</div>
+                  ${pill}
+                </div>
+                <div class="badges">
+                  ${platformBadge(c.platform)}
+                  <span class="badge">👤 ${esc(c.owner || '—')}</span>
+                  <span class="badge offer">🏷 ${esc(c.offer)}</span>
+                  ${c.handle ? `<span class="badge copy" onclick="copyText('${esc(c.handle)}','Ник')">${esc(c.handle)}</span>` : ''}
+                  ${c.email ? `<span class="badge copy" onclick="copyText('${esc(c.email)}','Gmail')">📧 ${esc(c.email)}</span>` : ''}
+                  ${c.content_id_warning ? '<span class="badge warn">⚠️ Content ID риск на YT!</span>' : ''}
+                </div>
+                <div class="bar-wrap"><div class="bar-fill" style="width:${pct}%;background:${barColor}"></div></div>
+                <div class="ch-meta">
+                  <span>Сегодня: <b>${c.today_count}/${c.daily_goal}</b> (всего: ${c.total_count})</span>
+                  <span>Выдано тобой: <b style="color:#c084fc">${Number(c.videos_given || 0)}</b></span>
+                </div>
+                ${c.notes ? `<div class="ch-notes">${esc(c.notes)}</div>` : ''}
+                <div class="ch-actions">
+                  <button class="btn btn-purple btn-sm" onclick="adjustGiven(${c.id}, 1)">+1 Выдал</button>
+                  <button class="btn btn-green btn-sm" style="flex:1" onclick="addPublish(${c.id})">+1 Выложено</button>
+                  <button class="btn btn-ghost btn-sm" onclick="undoPublish(${c.id})">-1</button>
+                  <button class="btn btn-ghost btn-sm" onclick="editChannel(${c.id})">✏️</button>
+                  <button class="btn btn-danger btn-sm" onclick="removeChannel(${c.id})">🗑</button>
+                </div>
+              </div>
+            `;
+          }).join('')
+        : '<div style="color:#94a3b8;padding:20px;">По выбранному фильтру аккаунтов нет.</div>';
+    }
+
+    async function addPublish(id, day = STATE?.day) {
+      await fetch(`/api/channels/${id}/publish`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ day }),
+      });
+      await loadState();
+    }
+
+    async function undoPublish(id, day = STATE?.day) {
+      await fetch(`/api/channels/${id}/undo`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ day }),
+      });
+      await loadState();
+    }
+
+    async function adjustGiven(id, delta) {
+      await fetch(`/api/channels/${id}/give`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ delta }),
+      });
+      await loadState();
+    }
+
+    function openModal(ch = null) {
+      document.getElementById('modalTitle').textContent = ch ? 'Редактировать аккаунт' : 'Новый аккаунт';
+      document.getElementById('fId').value = ch ? ch.id : '';
+      document.getElementById('fOwner').value = ch ? ch.owner : '';
+      document.getElementById('fPlatform').value = ch ? ch.platform : 'instagram';
+      document.getElementById('fHandle').value = ch ? (ch.handle || '') : '';
+      document.getElementById('fEmail').value = ch ? (ch.email || '') : '';
+      document.getElementById('fName').value = ch ? ch.name : '';
+      document.getElementById('fNiche').value = ch ? ch.niche : 'Приколы';
+      document.getElementById('fOffer').value = ch ? ch.offer : 'Playerok';
+      document.getElementById('fGoal').value = ch ? ch.daily_goal : 3;
+      document.getElementById('fGiven').value = ch ? Number(ch.videos_given || 0) : 0;
+      document.getElementById('fNotes').value = ch ? ch.notes : '';
+      document.getElementById('modalBg').classList.add('open');
+    }
+
+    function closeModal() {
+      document.getElementById('modalBg').classList.remove('open');
+    }
+
+    function editChannel(id) {
+      const ch = STATE.channels.find((c) => c.id === id);
+      if (ch) openModal(ch);
+    }
+
+    async function saveChannel() {
+      const id = document.getElementById('fId').value;
+      const handle = document.getElementById('fHandle').value.trim();
+      const rawName = document.getElementById('fName').value.trim();
+      const payload = {
+        owner: document.getElementById('fOwner').value.trim(),
+        platform: document.getElementById('fPlatform').value,
+        handle,
+        email: document.getElementById('fEmail').value.trim(),
+        name: rawName || handle || 'Новый аккаунт',
+        niche: document.getElementById('fNiche').value.trim() || 'Приколы',
+        offer: document.getElementById('fOffer').value.trim() || 'Playerok',
+        daily_goal: Number(document.getElementById('fGoal').value) || 3,
+        videos_given: Number(document.getElementById('fGiven').value) || 0,
+        notes: document.getElementById('fNotes').value.trim(),
+      };
+
+      await fetch(id ? `/api/channels/${id}` : '/api/channels', {
+        method: id ? 'PUT' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      closeModal();
+      await loadState();
+    }
+
+    async function removeChannel(id) {
+      if (!confirm('Удалить этот аккаунт из трекера?')) return;
+      await fetch(`/api/channels/${id}`, { method: 'DELETE' });
+      await loadState();
+    }
+
+    loadState();
+  </script>
+</body>
+</html>

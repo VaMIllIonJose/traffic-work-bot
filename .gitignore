@@ -1,0 +1,12 @@
+node_modules/
+.env
+.env.*
+*.env
+!.env.example
+bin/yt-dlp.exe
+data/
+backups/
+remotion-movie-demo/
+*.zip
+*.log
+*.sqlite*

@@ -1,0 +1,272 @@
+[
+  {
+    "id": "local_pool_ig",
+    "type": "local_folder",
+    "category": "personal",
+    "target": "data/local_pool",
+    "label": "Моя папка (30 вирусных видео)",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Личная подборка администратора из Telegram Desktop"
+  },
+  {
+    "id": "tt_shock_scooter",
+    "type": "tiktok_search",
+    "category": "shock",
+    "target": "самокат улетел фейл смешно",
+    "label": "⚡ Шок/Экшен: «самокат улетел / полёт»",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Динамичные пролёты/падения на самокатах и великах (как топ-ролик в IG)"
+  },
+  {
+    "id": "tt_shock_hardfail",
+    "type": "tiktok_search",
+    "category": "shock",
+    "target": "жесткий фейл смешно до слез",
+    "label": "⚡ Шок/Экшен: «жёсткий фейл на камеру»",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Мгновенный визуальный экшен 1M-4M+ просмотров под кружок"
+  },
+  {
+    "id": "tt_shock_road_luck",
+    "type": "tiktok_search",
+    "category": "shock",
+    "target": "вот это повезло момент на дороге",
+    "label": "⚡ Шок/Экшен: «вот это повезло / в миллиметре»",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Шок-моменты на дороге и спасения в последнюю секунду"
+  },
+  {
+    "id": "tt_shock_epic_fall",
+    "type": "tiktok_search",
+    "category": "shock",
+    "target": "эпичное падение прикол угар",
+    "label": "⚡ Шок/Экшен: «эпичный полёт / падение»",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Короткий динамичный экшен с высоким пересмотром (rewatch)"
+  },
+  {
+    "id": "tt_shock_unexpected",
+    "type": "tiktok_search",
+    "category": "shock",
+    "target": "нежданчик на камеру прикол",
+    "label": "⚡ Шок/Экшен: «резкий нежданчик на камеру»",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Резкие неожиданные моменты в кадре"
+  },
+  {
+    "id": "tt_search_family_sketches",
+    "type": "tiktok_search",
+    "category": "sketches",
+    "target": "скетч жиза муж жена смешно",
+    "label": "TikTok Скетчи: «муж, жена, жиза» (ТОП досмотр)",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Бытовые RU жиза-скетчи 13–45с под мидролл Playerok в середине"
+  },
+  {
+    "id": "tt_search_life_dialog",
+    "type": "tiktok_search",
+    "category": "sketches",
+    "target": "жизненный скетч семья соседи юмор",
+    "label": "TikTok Скетчи: «семья, соседи, бытовая жиза»",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Сюжетные бытовые скетчи с развязкой под высокий досмотр"
+  },
+  {
+    "id": "tt_search_sketches",
+    "type": "tiktok_search",
+    "category": "sketches",
+    "target": "комедийный скетч юмор ржака",
+    "label": "TikTok Скетчи: «комедийный скетч юмор»",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "RU-скетчи 13–45с под мидролл Playerok"
+  },
+  {
+    "id": "tt_search_vines",
+    "type": "tiktok_search",
+    "category": "sketches",
+    "target": "смешные скетчи отношения работа юмор",
+    "label": "TikTok Скетчи: «отношения и работа»",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "RU-вайны и скетчи про работу и отношения"
+  },
+  {
+    "id": "yt_alezha_sketches",
+    "type": "youtube",
+    "category": "sketches",
+    "target": "https://www.youtube.com/@alezha/shorts",
+    "label": "YouTube Скетчи: Алежа Обухов (@alezha)",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "RU-скетчи Алежи Обухова под мидролл"
+  },
+  {
+    "id": "yt_search_sketches",
+    "type": "youtube_search",
+    "category": "sketches",
+    "target": "смешные скетчи про жизнь работу #shorts",
+    "label": "YouTube Shorts Скетчи: «про жизнь и работу»",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "RU-скетчи из YouTube Shorts"
+  },
+  {
+    "id": "ig_marme_laugh",
+    "type": "instagram",
+    "category": "memes",
+    "target": "https://www.instagram.com/marme.laugh/reels/",
+    "label": "Instagram Мемы: @marme.laugh (46K+ лайков)",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Донор кружков из рекомендаций Инсты (RU-мемы)"
+  },
+  {
+    "id": "ig_memprikol_krug",
+    "type": "instagram",
+    "category": "memes",
+    "target": "https://www.instagram.com/memprikol.krug/reels/",
+    "label": "Instagram Мемы: @memprikol.krug (100K+ просм.)",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Донор кружков из рекомендаций Инсты"
+  },
+  {
+    "id": "ig_exxelent892",
+    "type": "instagram",
+    "category": "memes",
+    "target": "https://www.instagram.com/exxelent892/reels/",
+    "label": "Instagram Мемы: @exxelent892 (80K+ лайков)",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Донор кружков из рекомендаций Инсты"
+  },
+  {
+    "id": "ig_yapster_blah",
+    "type": "instagram",
+    "category": "memes",
+    "target": "https://www.instagram.com/yapster_blah/reels/",
+    "label": "Instagram Мемы: @yapster_blah",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Донор кружков из рекомендаций Инсты"
+  },
+  {
+    "id": "ig_thienlao196",
+    "type": "instagram",
+    "category": "memes",
+    "target": "https://www.instagram.com/thienlao196/reels/",
+    "label": "Instagram Мемы: @thienlao196",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Донор мемов через Monid.ai без cookies"
+  },
+  {
+    "id": "ig_xyevmem",
+    "type": "instagram",
+    "category": "memes",
+    "target": "https://www.instagram.com/xyevmem/reels/",
+    "label": "Instagram Мемы: @xyevmem (недооценённые ролики)",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Донор от пользователя — недооценённые мем-ролики из Инсты (Monid.ai без cookies)"
+  },
+  {
+    "id": "tt_search_prikoly",
+    "type": "tiktok_search",
+    "category": "memes",
+    "target": "приколы смешные видео",
+    "label": "TikTok Мемы: «приколы смешные видео»",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Короткие визуальные RU-мемы под кружок"
+  },
+  {
+    "id": "tt_search_faily",
+    "type": "tiktok_search",
+    "category": "memes",
+    "target": "фейлы юмор угар",
+    "label": "TikTok Мемы: «фейлы юмор угар»",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Короткие RU-фейлы под кружок"
+  },
+  {
+    "id": "tt_search_memes_life",
+    "type": "tiktok_search",
+    "category": "memes",
+    "target": "смешные моменты на камеру угар прикол",
+    "label": "TikTok Мемы: «смешные моменты на камеру»",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Реальные жизненные мемы и фейлы для кружков"
+  },
+  {
+    "id": "tg_fun_vidos",
+    "type": "telegram",
+    "category": "memes",
+    "target": "fun_vidos",
+    "label": "TG Мемы: @fun_vidos",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Публичный RU канал с короткими приколами"
+  },
+  {
+    "id": "tg_ptencoff",
+    "type": "telegram",
+    "category": "memes",
+    "target": "ptencoff",
+    "label": "TG Мемы: @ptencoff",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Публичный RU канал с короткими видео и мемами"
+  },
+  {
+    "id": "tg_video_smeshnye",
+    "type": "telegram",
+    "category": "memes",
+    "target": "video_smeshnye",
+    "label": "TG Мемы: @video_smeshnye",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Публичный RU канал с видеоприколами"
+  },
+  {
+    "id": "tg_membeztexta",
+    "type": "telegram",
+    "category": "memes",
+    "target": "membeztexta",
+    "label": "TG Мемы: @membeztexta",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Чистые мемы без надписей под кружок"
+  },
+  {
+    "id": "yt_search_prikoly",
+    "type": "youtube_search",
+    "category": "memes",
+    "target": "приколы смешные видео #shorts",
+    "label": "YouTube Shorts Мемы: «приколы смешные видео»",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Короткие RU YouTube Shorts приколы"
+  },
+  {
+    "id": "yt_search_faily",
+    "type": "youtube_search",
+    "category": "memes",
+    "target": "фейлы приколы до слез #shorts",
+    "label": "YouTube Shorts Мемы: «фейлы до слёз»",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Короткие RU YouTube Shorts фейлы"
+  }
+]

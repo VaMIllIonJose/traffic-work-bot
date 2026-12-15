@@ -1,0 +1,302 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { createWorker, PSM } from 'tesseract.js';
+import { CONFIG, PATHS } from '../config.js';
+import { loadTemplatesConfig } from './templates.js';
+import { generateAiText, isAiRouterEnabled } from '../ai/aiRouter.js';
+
+const execFileAsync = promisify(execFile);
+let rusOcrWorkerPromise = null;
+
+async function getRusOcrWorker() {
+  if (!rusOcrWorkerPromise) {
+    const cacheDir = path.join(PATHS.data, 'tessdata');
+    fs.mkdirSync(cacheDir, { recursive: true });
+    rusOcrWorkerPromise = (async () => {
+      const worker = await createWorker('rus', 1, {
+        cachePath: cacheDir,
+        logger: () => {},
+      });
+      await worker.setParameters({
+        tessedit_pageseg_mode: PSM.SPARSE_TEXT,
+      });
+      return worker;
+    })();
+  }
+  return rusOcrWorkerPromise;
+}
+
+const TOPIC_RULES = [
+  {
+    re: /(мотивац|мотиватор|поднять|вдохнов|успех|дисциплин)/i,
+    hooks: ['ОТМЕТЬ МОТИВАТОРА', 'КОГДА НУЖНА МОТИВАЦИЯ', 'СКИНЬ ГЛАВНОМУ МОТИВАТОРУ'],
+  },
+  {
+    re: /(велик|велосипед|самокат|scooter|байк|мотоцикл|мопед)/i,
+    hooks: ['СКИНЬ ДРУГУ НА ВЕЛИКЕ', 'СМОТРИ ДО КОНЦА', 'КАК ТАК ВЫШЛО?!'],
+  },
+  {
+    re: /(tt_shock|повезло|нежданчик|чудом|улетел|пролетел|сальто)/i,
+    hooks: ['СМОТРИ ДО КОНЦА', 'КАК ТАК ВЫШЛО?!', 'В МИЛЛИМЕТРЕ...', 'ЖДИ КОНЦОВКУ'],
+  },
+  {
+    re: /(коты|котов|кошк|котя|котик|мяу|cat|kitty|kitten|питомц)/i,
+    hooks: ['СКИНЬ ЛЮБИТЕЛЮ КОТОВ', 'КОГДА У ТЕБЯ ЕСТЬ КОТ', 'КОТЫ КАК ВСЕГДА'],
+  },
+  {
+    re: /(собак|пёс|пес\b|щен|животн|звер|animal|dog|pet)/i,
+    hooks: ['СКИНЬ ЛЮБИТЕЛЮ ЖИВОТНЫХ', 'ЗВЕРИ ЖГУТ', 'ДОСМОТРИ ДО КОНЦА'],
+  },
+  {
+    re: /(работ|офис|начальник|босс|пятниц|понедельник|коллег|зарплат|смен)/i,
+    hooks: ['СКИНЬ КОЛЛЕГЕ', 'ЖИЗА НА РАБОТЕ', 'КОГДА ПРИШЁЛ НА РАБОТУ'],
+  },
+  {
+    re: /(деньг|денег|бабл|кредит|долг|ипотек|миллион|богат|цен[аы])/i,
+    hooks: ['СКИНЬ ТОМУ, КТО ЖДЁТ ЗП', 'ЖИЗА ПРО ДЕНЬГИ', 'КОГДА ПРИШЛА ЗАРПЛАТА'],
+  },
+  {
+    re: /(утро|утром|спать|будильник|не высп|подъём|подъем)/i,
+    hooks: ['ЖИЗА КАЖДОЕ УТРО', 'СКИНЬ СОННОМУ ДРУГУ', 'КОГДА ПРОЗВЕНЕЛ БУДИЛЬНИК'],
+  },
+  {
+    re: /(магазин|касс|пятёрочк|пятерочк|продукт|покупк|скидк|очеред)/i,
+    hooks: ['ОБЫЧНЫЙ ПОХОД В МАГАЗИН', 'ЖИЗА НА КАССЕ', 'СКИНЬ ДРУГУ'],
+  },
+  {
+    re: /(машин|авто\b|водител|дтп|дорог|гаи|дпс|прав[аы]\b|парковк|рул[ья])/i,
+    hooks: ['СКИНЬ ВОДИТЕЛЮ', 'НА ДОРОГАХ КАК ВСЕГДА', 'ВОДИТЕЛИ ПОЙМУТ'],
+  },
+  {
+    re: /(метро|автобус|маршрутк|трамвай|поезд|такси|транспорт)/i,
+    hooks: ['ОБЫЧНЫЙ ДЕНЬ В ТРАНСПОРТЕ', 'В МЕТРО КАК ВСЕГДА', 'СКИНЬ ДРУГУ'],
+  },
+  {
+    re: /(девушк|парен|жен[ауы]|муж\b|отношен|свадьб|любов|свидан)/i,
+    hooks: ['СКИНЬ ВТОРОЙ ПОЛОВИНКЕ', 'ЖИЗА В ОТНОШЕНИЯХ', 'СКИНЬ ПАРЕ'],
+  },
+  {
+    re: /(школ|учёб|учеб|экзамен|универ|учител|урок|физр|студент|пар[аы]\b)/i,
+    hooks: ['СКИНЬ ОДНОКЛАССНИКУ', 'ЖИЗА ИЗ ШКОЛЫ', 'СТУДЕНТЫ ПОЙМУТ'],
+  },
+  {
+    re: /(ед[аыу]|кухн|готов|шашлык|пицц|бургер|поесть|диет|голод|кофе|чай)/i,
+    hooks: ['СКИНЬ ЛЮБИТЕЛЮ ПОЕСТЬ', 'КОГДА ЗАХОТЕЛ ПОЕСТЬ', 'ЖИЗА НА КУХНЕ'],
+  },
+  {
+    re: /(спорт|зал\b|качал|футбол|трениров|бой\b|бокс|бег\b|пресс|турник)/i,
+    hooks: ['СКИНЬ ДРУГУ ПО ЗАЛУ', 'СПОРТСМЕНЫ ПОЙМУТ', 'ОТМЕТЬ СПОРТСМЕНА'],
+  },
+  {
+    re: /(мам[ауы]|бат[яи]|отец|пап[ауы]|ребён|ребен|дети|сын\b|дочь|бабушк)/i,
+    hooks: ['СКИНЬ РОДИТЕЛЯМ', 'СЕМЕЙНАЯ ЖИЗА', 'БАТЯ В ДЕЛЕ'],
+  },
+  {
+    re: /(друг|брат|кент|кореш|пацан|компани|тусовк)/i,
+    hooks: ['ОТМЕТЬ ТАКОГО ДРУГА', 'СКИНЬ ЛУЧШЕМУ ДРУГУ', 'У КАЖДОГО ЕСТЬ ТАКОЙ ДРУГ'],
+  },
+  {
+    re: /(игр[аыу]|гейм|комп|дота|кс\b|майнкрафт|тиммейт|катка)/i,
+    hooks: ['СКИНЬ ТИММЕЙТУ', 'ГЕЙМЕРЫ ПОЙМУТ', 'ОТМЕТЬ ДРУГА ПО ИГРАМ'],
+  },
+  {
+    re: /(фейл|fail|пранк|prank|упал|разбил|сломал)/i,
+    hooks: ['ДОСМОТРИ ДО КОНЦА', 'КОНЦОВКА УБИЛА', 'ЭТО НАДО ВИДЕТЬ'],
+  },
+];
+
+async function extractRussianTextFromVideo(inputPath, duration = 10) {
+  if (!inputPath || !fs.existsSync(inputPath)) return '';
+  const tmpDir = path.join(PATHS.data, 'tmp');
+  fs.mkdirSync(tmpDir, { recursive: true });
+  const dur = Math.max(2, Number(duration) || 10);
+  const stamps = [
+    Math.max(0.5, dur * 0.2),
+    Math.max(1.0, dur * 0.5),
+    Math.max(1.5, dur * 0.8),
+  ];
+  const files = [];
+  const collected = [];
+  try {
+    const worker = await getRusOcrWorker();
+    for (let i = 0; i < stamps.length; i++) {
+      const f = path.join(tmpDir, `hook_ocr_${Date.now()}_${i}.png`);
+      files.push(f);
+      await execFileAsync(
+        CONFIG.ffmpegBin,
+        [
+          '-y', '-loglevel', 'error',
+          '-ss', stamps[i].toFixed(2),
+          '-i', inputPath,
+          '-frames:v', '1',
+          '-vf', 'scale=540:-2',
+          f,
+        ],
+        { timeout: 8_000 }
+      );
+      if (fs.existsSync(f)) {
+        const { data } = await worker.recognize(f);
+        const text = String(data?.text || '').replace(/\s+/g, ' ').trim();
+        if (/[а-яё]{3,}/i.test(text)) collected.push(text);
+      }
+    }
+  } catch {
+    // non-fatal, fall back to caption/default hooks
+  } finally {
+    for (const f of files) {
+      try {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      } catch {}
+    }
+  }
+  return collected.join(' ').trim();
+}
+
+function stripHashtagsAndNoise(text) {
+  return String(text || '')
+    .replace(/#[^\s#]+/g, ' ')
+    .replace(/https?:\/\/\S+/gi, ' ')
+    .replace(/@[a-z0-9._-]+/gi, ' ')
+    .replace(/[^\p{L}\p{N}\s?!.,/—–-]/gu, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+function wrapTwoLines(text, maxLineLen = 22) {
+  const words = text.split(/\s+/).filter(Boolean);
+  if (text.length <= maxLineLen || words.length <= 1) return [text];
+
+  const line1 = [];
+  const line2 = [];
+  for (const w of words) {
+    const candidate = [...line1, w].join(' ');
+    if (line2.length === 0 && (line1.length === 0 || candidate.length <= maxLineLen)) {
+      line1.push(w);
+    } else {
+      line2.push(w);
+    }
+  }
+  if (!line2.length) return [line1.join(' ')];
+  return [line1.join(' '), line2.join(' ')];
+}
+
+/**
+ * Picks a contextual 1-2 line Russian hook caption matching the video's actual idea/topic.
+ */
+export function pickContextualHookLines(rawCaption = '', sourceId = '', extraOcrText = '') {
+  const cleaned = stripHashtagsAndNoise(rawCaption);
+  const hasCyrillic = /[а-яё]/i.test(cleaned);
+
+  // 1. If the video has a crisp short Russian title/caption (6..42 chars), use it directly!
+  if (hasCyrillic && cleaned.length >= 6 && cleaned.length <= 42) {
+    return wrapTwoLines(cleaned.toUpperCase(), 20);
+  }
+
+  // 2. Otherwise match topic keywords across the full raw caption + OCR on-screen Russian text + sourceId
+  const haystack = `${rawCaption} ${extraOcrText} ${sourceId}`;
+  for (const rule of TOPIC_RULES) {
+    if (rule.re.test(haystack)) {
+      const picked = rule.hooks[Math.floor(Math.random() * rule.hooks.length)];
+      return wrapTwoLines(picked, 20);
+    }
+  }
+
+  // 3. Fallback to templates.json list
+  try {
+    const cfg = loadTemplatesConfig();
+    const list = Array.isArray(cfg.topHookTexts) ? cfg.topHookTexts.filter(Boolean) : [];
+    if (list.length) {
+      const picked = list[Math.floor(Math.random() * list.length)];
+      return wrapTwoLines(picked, 20);
+    }
+  } catch {
+    // ignore
+  }
+  return ['ОТПРАВЬ ДРУГУ'];
+}
+
+async function generateAiVideoHook(inputPath, duration, rawCaption, ocrText) {
+  if (!isAiRouterEnabled()) return null;
+  const tmpDir = path.join(PATHS.data, 'tmp');
+  fs.mkdirSync(tmpDir, { recursive: true });
+  const dur = Math.max(2, Number(duration) || 10);
+  const framePaths = [];
+  try {
+    if (inputPath && fs.existsSync(inputPath)) {
+      const stamps = [Math.max(0.5, dur * 0.28), Math.max(1.2, dur * 0.68)];
+      for (let i = 0; i < stamps.length; i++) {
+        const f = path.join(tmpDir, `ai_hook_${Date.now()}_${i}.jpg`);
+        await execFileAsync(
+          CONFIG.ffmpegBin,
+          [
+            '-y', '-loglevel', 'error',
+            '-ss', stamps[i].toFixed(2),
+            '-i', inputPath,
+            '-frames:v', '1',
+            '-vf', 'scale=360:-2',
+            '-q:v', '6',
+            f,
+          ],
+          { timeout: 8_000 }
+        );
+        if (fs.existsSync(f)) framePaths.push(f);
+      }
+    }
+
+    const contextHint = [stripHashtagsAndNoise(rawCaption), ocrText]
+      .filter(Boolean)
+      .join(' | ')
+      .slice(0, 260);
+
+    const prompt =
+      'Ты редактор вирусных Shorts/Reels/TikTok. ' +
+      'Посмотри на кадры и/или текст ролика и придумай ОДНУ короткую нейтральную русскую подпись-крючок по теме и сценарию видео. ' +
+      'Примеры стиля: "ОТМЕТЬ МОТИВАТОРА", "СКИНЬ ДРУГУ НА ВЕЛИКЕ", "КОГДА ПРИШЛА ЗАРПЛАТА", "ЖИЗА В МАГАЗИНЕ". ' +
+      'Строгие правила: 2-4 слова, МАКСИМУМ 28 символов, ЗАГЛАВНЫМИ БУКВАМИ, без мата, без эмодзи, без кавычек, без хештегов, без упоминаний площадок. ' +
+      (contextHint ? `Подсказка из ролика: ${contextHint}. ` : '') +
+      'Верни ТОЛЬКО саму фразу.';
+
+    const aiRes = await generateAiText({ prompt, imagePaths: framePaths, timeoutMs: 9_000 });
+    if (!aiRes?.text) return null;
+    const cleaned = aiRes.text
+      .replace(/["'«»`#]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toUpperCase();
+    if (/[А-ЯЁ]/i.test(cleaned) && cleaned.length >= 5 && cleaned.length <= 36) {
+      return wrapTwoLines(cleaned, 20);
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    for (const f of framePaths) {
+      try {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      } catch {}
+    }
+  }
+}
+
+export async function pickContextualHookLinesAsync(
+  rawCaption = '',
+  sourceId = '',
+  inputPath = '',
+  duration = 10
+) {
+  const cleaned = stripHashtagsAndNoise(rawCaption);
+  const hasCyrillic = /[а-яё]/i.test(cleaned);
+  let ocrText = '';
+  if (!hasCyrillic && inputPath) {
+    ocrText = await extractRussianTextFromVideo(inputPath, duration);
+  }
+  // 1. Try AI Router (Gemini Vision -> OpenRouter -> Groq) if any API key is configured in ENV
+  const aiLines = await generateAiVideoHook(inputPath, duration, rawCaption, ocrText);
+  if (aiLines?.length) return aiLines;
+
+  // 2. Guaranteed local fallback (OCR + topic rules + neutral viral hooks)
+  const lines = pickContextualHookLines(rawCaption, sourceId, ocrText);
+  return lines.length ? lines : ['ОТПРАВЬ ДРУГУ'];
+}
