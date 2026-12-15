@@ -231,142 +231,151 @@ export async function claimViralVideosForUser({
     sources = sources.filter((s) => onlySourceIds.includes(s.id));
   }
 
-  // Cap concurrent sources per request (e.g. pick a fresh random 2-3 out of 17 IG channels)
-  // so Monid API never hits per-minute 429 rate-limit and quota lasts 5x longer!
-  if (!onlySourceIds?.length && sources.length > 3) {
-    const shuffled = sources.slice().sort(() => Math.random() - 0.5);
-    sources = shuffled.slice(0, Math.min(3, Math.max(2, count + 1)));
-  }
+  // Shuffle all matching sources and query in waves of 3 so we never hit Monid 429
+  // AND never give up empty if the first 2-3 channels timed out or had no unseen reels!
+  const allShuffled = !onlySourceIds?.length
+    ? sources.slice().sort(() => Math.random() - 0.5)
+    : sources.slice();
+  const waveSize = !onlySourceIds?.length && allShuffled.length > 3 ? 3 : allShuffled.length;
+  const maxWaves = !onlySourceIds?.length && allShuffled.length > 3 ? Math.min(4, Math.ceil(allShuffled.length / waveSize)) : 1;
 
   const candidates = [];
   const errors = [];
 
   if (onProgress) {
-    await onProgress(`🔥 Ищу самые популярные RU-видео (${sources.length} источников)...`);
+    await onProgress(`🔥 Ищу самые популярные RU-видео (${allShuffled.length} источников)...`);
   }
 
-  // Gather viral candidates from all selected sources in parallel!
-  const fetchResults = await Promise.allSettled(
-    sources.map(async (source) => {
-      if (source.type === 'telegram') {
-        const posts = await fetchTelegramChannelVideos(source.target, 30);
-        return posts.map((p) => ({
-          source,
-          kind: 'telegram',
-          externalId: p.externalId,
-          url: p.postUrl,
-          downloadUrl: p.videoUrl,
-          caption: p.caption,
-          views: p.views || 0,
-        }));
-      }
-      if (source.type === 'tiktok_search') {
-        if (!isMonidEnabled()) return [];
-        const entries = await fetchMonidTikTokSearch(source.target, 15);
-        return entries.map((e) => ({
-          source,
-          kind: 'tiktok',
-          externalId: e.externalId,
-          url: e.url,
-          downloadUrl: e.url,
-          caption: e.caption,
-          views: e.views || 0,
-          likes: e.likes || 0,
-          comments: e.comments || 0,
-          shares: e.shares || 0,
-          score: e.score || 0,
-        }));
-      }
-      if (source.type === 'youtube_search') {
-        const entries = await fetchYoutubeShortsSearch(source.target, 12);
-        return entries.map((e) => ({
-          source,
-          kind: 'youtube',
-          externalId: e.externalId,
-          url: e.url,
-          downloadUrl: e.url,
-          caption: e.caption,
-          views: e.views || 0,
-        }));
-      }
-      if (source.type === 'instagram' && isMonidEnabled()) {
-        const entries = await fetchMonidInstagramReels(source.target, 12);
-        return entries.map((e) => ({
-          source,
-          kind: 'instagram',
-          externalId: e.externalId,
-          url: e.url,
-          downloadUrl: e.url,
-          caption: e.caption,
-          views: e.views || 0,
-          likes: e.likes || 0,
-          comments: e.comments || 0,
-          shares: e.shares || 0,
-          score: e.score || 0,
-        }));
-      }
-      if (source.type === 'tiktok' && isMonidEnabled()) {
-        const entries = await fetchMonidTikTokProfile(source.target, 12);
-        return entries.map((e) => ({
-          source,
-          kind: 'tiktok',
-          externalId: e.externalId,
-          url: e.url,
-          downloadUrl: e.url,
-          caption: e.caption,
-          views: e.views || 0,
-          likes: e.likes || 0,
-          comments: e.comments || 0,
-          shares: e.shares || 0,
-          score: e.score || 0,
-        }));
-      }
-      if (source.type === 'local_folder') {
-        const dirPath = path.isAbsolute(source.target)
-          ? source.target
-          : path.resolve(ROOT_DIR, source.target);
-        if (!fs.existsSync(dirPath)) return [];
-        const exts = new Set(['.mp4', '.mov', '.mkv', '.webm']);
-        const files = fs
-          .readdirSync(dirPath)
-          .filter((f) => exts.has(path.extname(f).toLowerCase()))
-          .sort();
-        return files.map((fileName) => {
-          const full = path.join(dirPath, fileName);
-          return {
-            source,
-            kind: 'local_folder',
-            externalId: fileName,
-            url: `local://${fileName}`,
-            downloadUrl: full,
-            caption: '',
-            views: 0,
-          };
-        });
-      }
-      if (source.type === 'instagram' || source.type === 'tiktok' || source.type === 'youtube') {
-        const entries = await fetchProfileEntries(source.target, source.type, 10);
-        return entries.map((e) => ({
-          source,
-          kind: source.type,
-          externalId: e.externalId,
-          url: e.url,
-          downloadUrl: e.url,
-          caption: e.caption,
-          views: e.views || 0,
-        }));
-      }
-      return [];
-    })
-  );
-
-  for (let i = 0; i < fetchResults.length; i++) {
-    const res = fetchResults[i];
-    if (res.status === 'fulfilled') {
-      candidates.push(...res.value);
-    } else {
-      errors.push(`[${sources[i].id}] ${res.reason?.message || res.reason}`);
+  const fetchSourceEntries = async (source) => {
+    if (source.type === 'telegram') {
+      const posts = await fetchTelegramChannelVideos(source.target, 30);
+      return posts.map((p) => ({
+        source,
+        kind: 'telegram',
+        externalId: p.externalId,
+        url: p.postUrl,
+        downloadUrl: p.videoUrl,
+        caption: p.caption,
+        views: p.views || 0,
+      }));
     }
+    if (source.type === 'tiktok_search') {
+      if (!isMonidEnabled()) return [];
+      const entries = await fetchMonidTikTokSearch(source.target, 15);
+      return entries.map((e) => ({
+        source,
+        kind: 'tiktok',
+        externalId: e.externalId,
+        url: e.url,
+        downloadUrl: e.url,
+        caption: e.caption,
+        views: e.views || 0,
+        likes: e.likes || 0,
+        comments: e.comments || 0,
+        shares: e.shares || 0,
+        score: e.score || 0,
+      }));
+    }
+    if (source.type === 'youtube_search') {
+      const entries = await fetchYoutubeShortsSearch(source.target, 12);
+      return entries.map((e) => ({
+        source,
+        kind: 'youtube',
+        externalId: e.externalId,
+        url: e.url,
+        downloadUrl: e.url,
+        caption: e.caption,
+        views: e.views || 0,
+      }));
+    }
+    if (source.type === 'instagram' && isMonidEnabled()) {
+      const entries = await fetchMonidInstagramReels(source.target, 12);
+      return entries.map((e) => ({
+        source,
+        kind: 'instagram',
+        externalId: e.externalId,
+        url: e.url,
+        downloadUrl: e.url,
+        caption: e.caption,
+        views: e.views || 0,
+        likes: e.likes || 0,
+        comments: e.comments || 0,
+        shares: e.shares || 0,
+        score: e.score || 0,
+      }));
+    }
+    if (source.type === 'tiktok' && isMonidEnabled()) {
+      const entries = await fetchMonidTikTokProfile(source.target, 12);
+      return entries.map((e) => ({
+        source,
+        kind: 'tiktok',
+        externalId: e.externalId,
+        url: e.url,
+        downloadUrl: e.url,
+        caption: e.caption,
+        views: e.views || 0,
+        likes: e.likes || 0,
+        comments: e.comments || 0,
+        shares: e.shares || 0,
+        score: e.score || 0,
+      }));
+    }
+    if (source.type === 'local_folder') {
+      const dirPath = path.isAbsolute(source.target)
+        ? source.target
+        : path.resolve(ROOT_DIR, source.target);
+      if (!fs.existsSync(dirPath)) return [];
+      const exts = new Set(['.mp4', '.mov', '.mkv', '.webm']);
+      const files = fs
+        .readdirSync(dirPath)
+        .filter((f) => exts.has(path.extname(f).toLowerCase()))
+        .sort();
+      return files.map((fileName) => {
+        const full = path.join(dirPath, fileName);
+        return {
+          source,
+          kind: 'local_folder',
+          externalId: fileName,
+          url: `local://${fileName}`,
+          downloadUrl: full,
+          caption: '',
+          views: 0,
+        };
+      });
+    }
+    if (source.type === 'instagram' || source.type === 'tiktok' || source.type === 'youtube') {
+      const entries = await fetchProfileEntries(source.target, source.type, 10);
+      return entries.map((e) => ({
+        source,
+        kind: source.type,
+        externalId: e.externalId,
+        url: e.url,
+        downloadUrl: e.url,
+        caption: e.caption,
+        views: e.views || 0,
+      }));
+    }
+    return [];
+  };
+
+  for (let wave = 0; wave < maxWaves; wave++) {
+    if (shouldStop && shouldStop()) break;
+    const batch = allShuffled.slice(wave * waveSize, (wave + 1) * waveSize);
+    if (!batch.length) break;
+    const fetchResults = await Promise.allSettled(batch.map(fetchSourceEntries));
+    for (let i = 0; i < fetchResults.length; i++) {
+      const res = fetchResults[i];
+      if (res.status === 'fulfilled') {
+        candidates.push(...res.value);
+      } else {
+        errors.push(`[${batch[i].id}] ${res.reason?.message || res.reason}`);
+      }
+    }
+    const unseenCount = candidates.filter((c) => {
+      const key = `${String(chatId || 'global')}::${String(c.externalId)}`;
+      return !inFlightClaims.has(key) && !hasSeenItem(c.source.id, c.externalId, c.url, chatId) && !isGarbageCaption(c.caption);
+    }).length;
+    if (unseenCount >= Math.max(3, count * 2)) break;
   }
 
   // Filter strictly to videos NEVER claimed by any user across ANY source,
