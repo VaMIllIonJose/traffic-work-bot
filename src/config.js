@@ -61,7 +61,7 @@ function resolveYtdlpBin() {
 export const CONFIG = {
   telegramBotToken: (process.env.TELEGRAM_BOT_TOKEN || '').trim(),
   adminChatId: (process.env.ADMIN_CHAT_ID || '').trim(),
-  collectCron: (process.env.COLLECT_CRON ?? '*/30 * * * *').trim(),
+  collectCron: (process.env.COLLECT_CRON || '').trim(),
   maxItemsPerSource: Math.max(1, Number.parseInt(process.env.MAX_ITEMS_PER_SOURCE || '3', 10) || 3),
   maxVideoDurationSec: Math.max(5, Number.parseInt(process.env.MAX_VIDEO_DURATION_SEC || '65', 10) || 65),
   minVideoDurationSec: Math.max(1, Number.parseInt(process.env.MIN_VIDEO_DURATION_SEC || '3', 10) || 3),
