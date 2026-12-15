@@ -21,6 +21,7 @@ export function getUserAutopostConfig(chatId) {
     apiKey: String(parsed.apiKey || '').trim(),
     profile: String(parsed.profile || '').trim(),
     platforms: Array.isArray(parsed.platforms) && parsed.platforms.length ? parsed.platforms : ['youtube'],
+    igCaptionMode: parsed.igCaptionMode === 'ru' ? 'ru' : 'jp', // 'jp' (whitewash) | 'ru' (Reels RU)
     enabled: Boolean(parsed.enabled),
     scheduleHours: Array.isArray(parsed.scheduleHours) ? parsed.scheduleHours : [12, 16, 20],
     category: parsed.category || 'memes',
@@ -50,7 +51,10 @@ export function isUserAutopostReady(chatId) {
 export async function publishVideoViaUploadPost({
   chatId,
   videoPath,
-  title = 'Смешной момент 😂 #shorts',
+  title = '',
+  instagramTitle = '',
+  youtubeTitle = '',
+  tiktokTitle = '',
   platforms = null,
   scheduledDateIso = null,
 }) {
@@ -77,7 +81,21 @@ export async function publishVideoViaUploadPost({
   const form = new FormData();
   form.append('video', fileBlob, path.basename(videoPath));
   form.append('user', cfg.profile);
-  form.append('title', String(title || 'Смешной момент #shorts').slice(0, 100));
+
+  // Pick platform-appropriate default global title (never leak #shorts into Instagram!)
+  const onlyInstagram = targetPlatforms.length === 1 && targetPlatforms[0] === 'instagram';
+  const onlyTiktok = targetPlatforms.length === 1 && targetPlatforms[0] === 'tiktok';
+  const globalTitle = onlyInstagram
+    ? (instagramTitle || title || '今日の小さな幸せを大切に。✨')
+    : onlyTiktok
+      ? (tiktokTitle || title || 'Досмотри до конца 😂 #приколы #мемы #реки')
+      : (youtubeTitle || title || 'Досмотри до конца 😂 #shorts #приколы');
+
+  form.append('title', String(globalTitle).slice(0, 220));
+  if (instagramTitle) form.append('instagram_title', String(instagramTitle).slice(0, 220));
+  if (youtubeTitle) form.append('youtube_title', String(youtubeTitle).slice(0, 100));
+  if (tiktokTitle) form.append('tiktok_title', String(tiktokTitle).slice(0, 150));
+
   for (const p of targetPlatforms) {
     form.append('platform[]', String(p).toLowerCase());
   }

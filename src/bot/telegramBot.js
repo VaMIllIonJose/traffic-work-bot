@@ -509,13 +509,16 @@ export function createTelegramBot() {
     const hasIg = cfg.platforms.includes('instagram');
     const hasTt = cfg.platforms.includes('tiktok');
 
+    const igCapLabel = cfg.igCaptionMode === 'ru' ? '🇷🇺 Reels RU' : '🇯🇵 Белая JP';
+
     const text =
       `🤖 <b>Личный Автопостинг (Upload-Post)</b>\n` +
       `<i>Виден только тебе — другие пользователи не имеют доступа к твоим каналам и ключам.</i>\n\n` +
       `• 🔑 API-ключ: <b>${hasKey ? '✅ Подключён' : '❌ Не задан'}</b>\n` +
       `• 👤 Профиль Upload-Post: <code>${escapeHtml(prof)}</code>\n` +
-      `• 📡 Площадки: <b>${cfg.platforms.map((p) => p.toUpperCase()).join(', ') || 'не выбраны'}</b>\n\n` +
-      `После настройки жми <b>«🚀 Выложить (Автопостинг)»</b> под любым готовым роликом — он сам опубликуется на выбранные площадки!`;
+      `• 📡 Площадки: <b>${cfg.platforms.map((p) => p.toUpperCase()).join(', ') || 'не выбраны'}</b>\n` +
+      `• ✍️ Подпись для Instagram: <b>${igCapLabel}</b>\n\n` +
+      `После настройки жми <b>«🚀 Выложить (Автопостинг)»</b> под любым готовым роликом — для каждой площадки подставится её правильное описание!`;
 
     const kb = new InlineKeyboard()
       .text(hasKey ? '🔑 Сменить API-ключ' : '🔑 Ввести API-ключ', 'ap:setkey')
@@ -523,7 +526,9 @@ export function createTelegramBot() {
       .row()
       .text(`${hasYt ? '✅' : '⬜'} YouTube`, 'ap:plat:youtube')
       .text(`${hasIg ? '✅' : '⬜'} Instagram`, 'ap:plat:instagram')
-      .text(`${hasTt ? '✅' : '⬜'} TikTok`, 'ap:plat:tiktok');
+      .text(`${hasTt ? '✅' : '⬜'} TikTok`, 'ap:plat:tiktok')
+      .row()
+      .text(`✍️ Подпись IG: ${igCapLabel}`, 'ap:igcap');
 
     return { text, reply_markup: kb };
   }
@@ -2587,6 +2592,19 @@ export function createTelegramBot() {
         );
         return;
       }
+      if (sub === 'igcap') {
+        const cfg = getUserAutopostConfig(chatId);
+        const nextMode = cfg.igCaptionMode === 'ru' ? 'jp' : 'ru';
+        updateUserAutopostConfig(chatId, { igCaptionMode: nextMode });
+        const payload = buildAutopostMenuPayload(chatId);
+        await ctx
+          .answerCallbackQuery({ text: nextMode === 'jp' ? '🇯🇵 Подпись IG: Белая JP' : '🇷🇺 Подпись IG: Reels RU' })
+          .catch(() => {});
+        await ctx
+          .editMessageText(payload.text, { parse_mode: 'HTML', reply_markup: payload.reply_markup })
+          .catch(() => {});
+        return;
+      }
       if (sub === 'plat') {
         const plat = parts[2];
         if (['youtube', 'instagram', 'tiktok'].includes(plat)) {
@@ -2634,13 +2652,18 @@ export function createTelegramBot() {
           { parse_mode: 'HTML' }
         );
         try {
-          const title = (targetItem.caption && /[а-яё]{4,}/i.test(targetItem.caption))
+          const pack = buildPublishingPack(targetItem);
+          const instagramTitle = cfg.igCaptionMode === 'ru' ? pack.reelsRu : pack.reelsJp;
+          const tiktokTitle = pack.tiktok;
+          const youtubeTitle = (targetItem.caption && /[а-яё]{4,}/i.test(targetItem.caption))
             ? `${targetItem.caption.slice(0, 75)} #shorts`
             : 'Досмотри до конца 😂 #shorts #приколы';
           const pubRes = await publishVideoViaUploadPost({
             chatId,
             videoPath: videoFile,
-            title,
+            instagramTitle,
+            youtubeTitle,
+            tiktokTitle,
           });
           await ctx.api
             .editMessageText(
@@ -2648,7 +2671,8 @@ export function createTelegramBot() {
               statusMsg.message_id,
               `✅ <b>Ролик #${targetItem.id} отправлен на публикацию!</b>\n` +
                 `📡 Площадки: <b>${escapeHtml(pubRes.platforms.map((p) => p.toUpperCase()).join(', '))}</b>\n` +
-                `👤 Профиль: <code>${escapeHtml(pubRes.profile)}</code>`,
+                `👤 Профиль: <code>${escapeHtml(pubRes.profile)}</code>\n` +
+                `✍️ Подпись IG: <code>${escapeHtml(instagramTitle.slice(0, 90))}</code>`,
               { parse_mode: 'HTML' }
             )
             .catch(() => {});
