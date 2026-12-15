@@ -129,7 +129,7 @@ async function resolveWorkingGeminiModel(apiKey) {
 
 async function callGemini(provider, { prompt, imagePaths = [], timeoutMs = 10_000 }) {
   const parts = [];
-  for (const imgPath of imagePaths.slice(0, 2)) {
+  for (const imgPath of imagePaths.slice(0, 3)) {
     if (imgPath && fs.existsSync(imgPath)) {
       const b64 = fs.readFileSync(imgPath).toString('base64');
       parts.push({ inline_data: { mime_type: 'image/jpeg', data: b64 } });

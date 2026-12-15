@@ -225,7 +225,7 @@ async function generateAiVideoHook(inputPath, duration, rawCaption, ocrText) {
   const framePaths = [];
   try {
     if (inputPath && fs.existsSync(inputPath)) {
-      const stamps = [Math.max(0.5, dur * 0.28), Math.max(1.2, dur * 0.68)];
+      const stamps = [Math.max(0.5, dur * 0.22), Math.max(1.0, dur * 0.52), Math.max(1.5, dur * 0.80)];
       for (let i = 0; i < stamps.length; i++) {
         const f = path.join(tmpDir, `ai_hook_${Date.now()}_${i}.jpg`);
         await execFileAsync(
@@ -245,20 +245,23 @@ async function generateAiVideoHook(inputPath, duration, rawCaption, ocrText) {
       }
     }
 
-    const contextHint = [stripHashtagsAndNoise(rawCaption), ocrText]
+    // NEVER pass foreign/Japanese IG whitewash captions (they are fake SEO descriptions unrelated to the meme!)
+    const cleanCap = stripHashtagsAndNoise(rawCaption);
+    const ruCaption = /[а-яё]{4,}/i.test(cleanCap) ? cleanCap : '';
+    const contextHint = [ruCaption, ocrText]
       .filter(Boolean)
       .join(' | ')
-      .slice(0, 260);
+      .slice(0, 220);
 
     const prompt =
-      'Ты редактор вирусных Shorts/Reels/TikTok. ' +
-      'Посмотри на кадры и/или текст ролика и придумай ОДНУ короткую нейтральную русскую подпись-крючок по теме и сценарию видео. ' +
-      'Примеры стиля: "ОТМЕТЬ МОТИВАТОРА", "СКИНЬ ДРУГУ НА ВЕЛИКЕ", "КОГДА ПРИШЛА ЗАРПЛАТА", "ЖИЗА В МАГАЗИНЕ". ' +
-      'Строгие правила: 2-4 слова, МАКСИМУМ 28 символов, ЗАГЛАВНЫМИ БУКВАМИ, без мата, без эмодзи, без кавычек, без хештегов, без упоминаний площадок. ' +
-      (contextHint ? `Подсказка из ролика: ${contextHint}. ` : '') +
-      'Верни ТОЛЬКО саму фразу.';
+      'Ты редактор вирусных мемных Shorts/Reels/TikTok. ' +
+      'Внимательно посмотри на эти кадры и прочитай русские субтитры прямо на видео. ' +
+      'Придумай ОДНУ короткую нейтральную русскую подпись-крючок СТРОГО про то, что реально происходит в кадре (например: если в кадре робот-пылесос — "СКИНЬ ВЛАДЕЛЬЦУ ПЫЛЕСОСА" или "КОГДА КУПИЛ ПЫЛЕСОС", если кот — "КОТЫ КАК ВСЕГДА", если велик/спорт — "ОТМЕТЬ МОТИВАТОРА"). ' +
+      'Строгие правила: 2-4 слова, МАКСИМУМ 26 символов, ЗАГЛАВНЫМИ БУКВАМИ, без мата, без эмодзи, без кавычек, без хештегов, без упоминаний площадок. ' +
+      (contextHint ? `Русский текст из ролика: ${contextHint}. ` : '') +
+      'Верни ТОЛЬКО готовую короткую фразу.';
 
-    const aiRes = await generateAiText({ prompt, imagePaths: framePaths, timeoutMs: 9_000 });
+    const aiRes = await generateAiText({ prompt, imagePaths: framePaths, timeoutMs: 10_000 });
     if (!aiRes?.text) return null;
     const cleaned = aiRes.text
       .split(/\r?\n/)[0]
