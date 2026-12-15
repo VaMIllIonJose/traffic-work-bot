@@ -63,12 +63,19 @@ import {
 } from '../video/movieRenderer.js';
 import { downloadWithYtdlp } from '../sources/ytdlpScraper.js';
 import { getAiRouterStatusText, setAiQuotaAlertHandler } from '../ai/aiRouter.js';
+import {
+  getUserAutopostConfig,
+  isUserAutopostReady,
+  publishVideoViaUploadPost,
+  updateUserAutopostConfig,
+} from '../publisher/uploadPost.js';
 
 const MENU_BTNS = {
   IG_TT: '📲 Instagram / TikTok',
   YOUTUBE: '▶️ YouTube',
   ADD_MOVIE: '🎬 Добавить фильм',
   STYLE: '🎨 Стиль',
+  AUTOPOST: '🤖 Автопостинг',
   PLAN: '📅 План',
   QUEUE: '📋 Очередь',
   STOP: '⏹ Стоп',
@@ -83,7 +90,9 @@ function buildMainMenuKeyboard() {
     .text(MENU_BTNS.ADD_MOVIE)
     .text(MENU_BTNS.STYLE)
     .row()
+    .text(MENU_BTNS.AUTOPOST)
     .text(MENU_BTNS.PLAN)
+    .row()
     .text(MENU_BTNS.QUEUE)
     .text(MENU_BTNS.STOP)
     .resized()
@@ -178,6 +187,7 @@ function buildModerationKeyboard(itemId) {
       .text('⏸ Мидролл', `mod:offer:${itemId}:playerok_midroll`)
       .text('🏷 Баннер на всё видео', `mod:offer:${itemId}:playerok_standard`);
   }
+  kb.row().text('🚀 Выложить (Автопостинг)', `ap:pub:${itemId}`);
   return kb;
 }
 
@@ -478,6 +488,7 @@ export function createTelegramBot() {
   const pendingProgressInput = new Map(); // chatId -> { itemId: number | null, runPendingMovie?: boolean }
   const pendingCoverUpload = new Map(); // chatId -> { itemId: number | null }
   const pendingPlanAdd = new Set(); // chatId waiting for «Name | Platform | Goal»
+  const pendingAutopostInput = new Map(); // chatId -> 'apikey' | 'profile'
 
   function clearUserPendingStates(chatId, { keepMovieRender = false } = {}) {
     pendingUploads.delete(chatId);
@@ -487,6 +498,34 @@ export function createTelegramBot() {
     pendingProgressInput.delete(chatId);
     pendingCoverUpload.delete(chatId);
     pendingPlanAdd.delete(chatId);
+    pendingAutopostInput.delete(chatId);
+  }
+
+  function buildAutopostMenuPayload(chatId) {
+    const cfg = getUserAutopostConfig(chatId);
+    const hasKey = Boolean(cfg.apiKey || String(process.env.UPLOAD_POST_API_KEY || '').trim());
+    const prof = cfg.profile || 'default';
+    const hasYt = cfg.platforms.includes('youtube');
+    const hasIg = cfg.platforms.includes('instagram');
+    const hasTt = cfg.platforms.includes('tiktok');
+
+    const text =
+      `🤖 <b>Личный Автопостинг (Upload-Post)</b>\n` +
+      `<i>Виден только тебе — другие пользователи не имеют доступа к твоим каналам и ключам.</i>\n\n` +
+      `• 🔑 API-ключ: <b>${hasKey ? '✅ Подключён' : '❌ Не задан'}</b>\n` +
+      `• 👤 Профиль Upload-Post: <code>${escapeHtml(prof)}</code>\n` +
+      `• 📡 Площадки: <b>${cfg.platforms.map((p) => p.toUpperCase()).join(', ') || 'не выбраны'}</b>\n\n` +
+      `После настройки жми <b>«🚀 Выложить (Автопостинг)»</b> под любым готовым роликом — он сам опубликуется на выбранные площадки!`;
+
+    const kb = new InlineKeyboard()
+      .text(hasKey ? '🔑 Сменить API-ключ' : '🔑 Ввести API-ключ', 'ap:setkey')
+      .text(`👤 Профиль (${prof.slice(0, 12)})`, 'ap:setprofile')
+      .row()
+      .text(`${hasYt ? '✅' : '⬜'} YouTube`, 'ap:plat:youtube')
+      .text(`${hasIg ? '✅' : '⬜'} Instagram`, 'ap:plat:instagram')
+      .text(`${hasTt ? '✅' : '⬜'} TikTok`, 'ap:plat:tiktok');
+
+    return { text, reply_markup: kb };
   }
 
   function getSavedUserOfferMode(chatId) {
@@ -1621,6 +1660,12 @@ export function createTelegramBot() {
       await showMyStyle(ctx);
       return;
     }
+    if (text === MENU_BTNS.AUTOPOST) {
+      clearUserPendingStates(chatId);
+      const payload = buildAutopostMenuPayload(chatId);
+      await ctx.reply(payload.text, { parse_mode: 'HTML', reply_markup: payload.reply_markup });
+      return;
+    }
     if (text === MENU_BTNS.PLAN) {
       clearUserPendingStates(chatId);
       await showDailyPlan(ctx);
@@ -1629,6 +1674,29 @@ export function createTelegramBot() {
     if (text === MENU_BTNS.QUEUE) {
       clearUserPendingStates(chatId);
       await showQueue(ctx);
+      return;
+    }
+
+    if (pendingAutopostInput.has(chatId) && !Object.values(MENU_BTNS).includes(text)) {
+      const mode = pendingAutopostInput.get(chatId);
+      pendingAutopostInput.delete(chatId);
+      if (mode === 'apikey') {
+        updateUserAutopostConfig(chatId, {
+          apiKey: text.trim(),
+          profile: getUserAutopostConfig(chatId).profile || 'default',
+        });
+        await ctx.deleteMessage().catch(() => {});
+        await ctx.reply('✅ <b>API-ключ Upload-Post сохранён приватно!</b> (Сообщение с ключом удалено для безопасности.)', {
+          parse_mode: 'HTML',
+        });
+      } else {
+        updateUserAutopostConfig(chatId, { profile: text.trim() || 'default' });
+        await ctx.reply(`✅ Профиль Upload-Post установлен: <code>${escapeHtml(text.trim() || 'default')}</code>`, {
+          parse_mode: 'HTML',
+        });
+      }
+      const payload = buildAutopostMenuPayload(chatId);
+      await ctx.reply(payload.text, { parse_mode: 'HTML', reply_markup: payload.reply_markup });
       return;
     }
 
@@ -2491,6 +2559,109 @@ export function createTelegramBot() {
         clearUserStyle(chatId);
         await ctx.answerCallbackQuery({ text: '♻️ Стиль сброшен к общему' });
         await showMyStyle(ctx);
+        return;
+      }
+    }
+
+    // Private per-user Autopost (Upload-Post) callbacks
+    if (parts[0] === 'ap') {
+      const sub = parts[1];
+      if (sub === 'setkey') {
+        clearUserPendingStates(chatId);
+        pendingAutopostInput.set(chatId, 'apikey');
+        await ctx.answerCallbackQuery({ text: '🔑 Отправь API-ключ в чат' }).catch(() => {});
+        await ctx.reply(
+          '🔑 <b>Отправь свой API-ключ из Upload-Post</b> прямо сюда в чат.\n\n' +
+            'Я сохраню его приватно только для твоего аккаунта и сразу удалю твоё сообщение.',
+          { parse_mode: 'HTML' }
+        );
+        return;
+      }
+      if (sub === 'setprofile') {
+        clearUserPendingStates(chatId);
+        pendingAutopostInput.set(chatId, 'profile');
+        await ctx.answerCallbackQuery({ text: '👤 Напиши имя профиля' }).catch(() => {});
+        await ctx.reply(
+          '👤 Напиши <b>имя профиля (User)</b> из Upload-Post (по умолчанию там <code>default</code>):',
+          { parse_mode: 'HTML' }
+        );
+        return;
+      }
+      if (sub === 'plat') {
+        const plat = parts[2];
+        if (['youtube', 'instagram', 'tiktok'].includes(plat)) {
+          const cfg = getUserAutopostConfig(chatId);
+          const set = new Set(cfg.platforms);
+          if (set.has(plat) && set.size > 1) set.delete(plat);
+          else set.add(plat);
+          updateUserAutopostConfig(chatId, { platforms: [...set] });
+          const payload = buildAutopostMenuPayload(chatId);
+          await ctx.answerCallbackQuery({ text: `Обновлено: ${[...set].join(', ')}` }).catch(() => {});
+          await ctx
+            .editMessageText(payload.text, { parse_mode: 'HTML', reply_markup: payload.reply_markup })
+            .catch(() => {});
+        }
+        return;
+      }
+      if (sub === 'pub') {
+        const targetId = Number.parseInt(parts[2], 10);
+        const targetItem = getItemById(targetId);
+        if (!targetItem) {
+          await ctx.answerCallbackQuery({ text: 'Ролик не найден в базе', show_alert: true }).catch(() => {});
+          return;
+        }
+        if (targetItem.assigned_to && String(targetItem.assigned_to) !== chatId && !isAdminChat(chatId)) {
+          await ctx.answerCallbackQuery({ text: 'Это ролик другого участника', show_alert: true }).catch(() => {});
+          return;
+        }
+        if (!isUserAutopostReady(chatId)) {
+          await ctx.answerCallbackQuery({ text: 'Сначала настрой Автопостинг', show_alert: true }).catch(() => {});
+          const payload = buildAutopostMenuPayload(chatId);
+          await ctx.reply(payload.text, { parse_mode: 'HTML', reply_markup: payload.reply_markup });
+          return;
+        }
+        const videoFile =
+          (targetItem.approved_path && fs.existsSync(targetItem.approved_path) && targetItem.approved_path) ||
+          (targetItem.rendered_path && fs.existsSync(targetItem.rendered_path) && targetItem.rendered_path);
+        if (!videoFile) {
+          await ctx.answerCallbackQuery({ text: 'Файл ролика уже удалён с диска', show_alert: true }).catch(() => {});
+          return;
+        }
+        const cfg = getUserAutopostConfig(chatId);
+        await ctx.answerCallbackQuery({ text: `🚀 Загружаю в ${cfg.platforms.join(', ')}...` }).catch(() => {});
+        const statusMsg = await ctx.reply(
+          `🚀 <b>Отправляю ролик #${targetItem.id}</b> на <b>${escapeHtml(cfg.platforms.map((p) => p.toUpperCase()).join(' + '))}</b> (профиль <code>${escapeHtml(cfg.profile)}</code>)...`,
+          { parse_mode: 'HTML' }
+        );
+        try {
+          const title = (targetItem.caption && /[а-яё]{4,}/i.test(targetItem.caption))
+            ? `${targetItem.caption.slice(0, 75)} #shorts`
+            : 'Досмотри до конца 😂 #shorts #приколы';
+          const pubRes = await publishVideoViaUploadPost({
+            chatId,
+            videoPath: videoFile,
+            title,
+          });
+          await ctx.api
+            .editMessageText(
+              ctx.chat.id,
+              statusMsg.message_id,
+              `✅ <b>Ролик #${targetItem.id} отправлен на публикацию!</b>\n` +
+                `📡 Площадки: <b>${escapeHtml(pubRes.platforms.map((p) => p.toUpperCase()).join(', '))}</b>\n` +
+                `👤 Профиль: <code>${escapeHtml(pubRes.profile)}</code>`,
+              { parse_mode: 'HTML' }
+            )
+            .catch(() => {});
+        } catch (err) {
+          await ctx.api
+            .editMessageText(
+              ctx.chat.id,
+              statusMsg.message_id,
+              `❌ <b>Ошибка автопостинга #${targetItem.id}:</b>\n<code>${escapeHtml(err.message)}</code>`,
+              { parse_mode: 'HTML' }
+            )
+            .catch(() => {});
+        }
         return;
       }
     }
