@@ -431,10 +431,11 @@ export async function claimViralVideosForUser({
       const dur = Number(rawMeta.duration || 0);
       if (offerMode === 'playerok_midroll' && dur < 5) continue;
       const tooShortForSketch = categoryFilter === 'sketches' && dur < 13.0;
-      const tooLongForSketch = categoryFilter === 'sketches' && dur > 48;
+      const tooLongForSketch = categoryFilter === 'sketches' && dur > CONFIG.maxVideoDurationSec;
       const tooShortForMeme = categoryFilter === 'memes' && dur < 8.0;
       const tooShortForShock = categoryFilter === 'shock' && dur < 5.5;
-      const tooLongForMeme = (categoryFilter === 'memes' || categoryFilter === 'shock') && dur > 24;
+      const tooLongForMeme =
+        (categoryFilter === 'memes' || categoryFilter === 'shock') && dur > CONFIG.maxVideoDurationSec;
       const garbageReason =
         tooShortForSketch || tooLongForSketch || tooShortForMeme || tooShortForShock || tooLongForMeme
           ? null
