@@ -290,7 +290,7 @@ export async function claimViralVideosForUser({
         }));
       }
       if (source.type === 'instagram' && isMonidEnabled()) {
-        const entries = await fetchMonidInstagramReels(source.target, 20);
+        const entries = await fetchMonidInstagramReels(source.target, 12);
         return entries.map((e) => ({
           source,
           kind: 'instagram',
