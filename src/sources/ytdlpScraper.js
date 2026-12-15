@@ -121,8 +121,27 @@ export async function fetchYoutubeShortsSearch(query, limit = 10) {
     });
     stdout = res.stdout;
   } catch (err) {
-    const stderr = String(err.stderr || err.message || '').trim();
-    throw new Error(`yt-dlp ошибка поиска YouTube "${query}": ${stderr.slice(-400)}`);
+    // Retry search cookie-less if youtube.txt cookies expired/rotated
+    try {
+      const noCookieArgs = [
+        '--flat-playlist',
+        '--dump-json',
+        '--no-warnings',
+        '--js-runtimes', 'node',
+        '--socket-timeout', '15',
+        '--retries', '1',
+        '--extractor-args', 'youtube:player_client=android_vr',
+        searchTarget,
+      ];
+      const res2 = await execFileAsync(CONFIG.ytdlpBin, noCookieArgs, {
+        maxBuffer: 20 * 1024 * 1024,
+        timeout: 45_000,
+      });
+      stdout = res2.stdout;
+    } catch {
+      const stderr = String(err.stderr || err.message || '').trim();
+      throw new Error(`yt-dlp ошибка поиска YouTube "${query}": ${stderr.slice(-400)}`);
+    }
   }
 
   const entries = [];
@@ -195,12 +214,24 @@ export async function downloadWithYtdlp(url, filePrefix, type = 'generic') {
     { fmt: 'bv*+ba/b', useCookies: true, extra: [] },
   ];
   if (isYtUrl) {
-    // Automatic cookie-less fallback for YouTube when cookies expire/rotate!
-    attemptConfigs.push({
-      fmt: 'best[height<=720][ext=mp4]/best[height<=720]/best',
-      useCookies: false,
-      extra: ['--extractor-args', 'youtube:player_client=android_vr'],
-    });
+    // 3-tier cookie-less fallback chain for YouTube (no manual cookie updates needed in most cases!)
+    attemptConfigs.push(
+      {
+        fmt: 'best[height<=1080][ext=mp4]/best[height<=720][ext=mp4]/best',
+        useCookies: false,
+        extra: ['--extractor-args', 'youtube:player_client=android_vr'],
+      },
+      {
+        fmt: 'best[height<=1080][ext=mp4]/best[height<=720][ext=mp4]/best',
+        useCookies: false,
+        extra: ['--extractor-args', 'youtube:player_client=tv_embedded'],
+      },
+      {
+        fmt: 'best[height<=1080][ext=mp4]/best[height<=720][ext=mp4]/best',
+        useCookies: false,
+        extra: ['--extractor-args', 'youtube:player_client=ios'],
+      }
+    );
   }
 
   for (const cfg of attemptConfigs) {

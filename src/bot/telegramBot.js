@@ -1232,10 +1232,39 @@ export function createTelegramBot() {
     }
 
     // Also accept video files sent as a Telegram Document (.mp4, .mov, .mkv, .webm)
+    // AND admin-only cookies.txt files (youtube / instagram / tiktok) saved straight to /app/data/cookies!
     if (ctx.message.document) {
       const fname = String(ctx.message.document.file_name || '');
       const ext = path.extname(fname).toLowerCase();
       const mime = String(ctx.message.document.mime_type || '').toLowerCase();
+      const capLower = String(ctx.message.caption || '').toLowerCase();
+      if (ext === '.txt' && isAdminChat(chatId) && (/cookie/i.test(fname) || /cookie|куки/i.test(capLower))) {
+        try {
+          const tgFile = await ctx.api.getFile(ctx.message.document.file_id);
+          const fileUrl = `https://api.telegram.org/file/bot${CONFIG.telegramBotToken}/${tgFile.file_path}`;
+          const res = await fetch(fileUrl, { signal: AbortSignal.timeout(15_000) });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const content = await res.text();
+          let targetPath = CONFIG.youtubeCookiesPath;
+          let platformLabel = 'YouTube';
+          if (/instagram/i.test(fname) || /instagram/i.test(capLower) || content.includes('.instagram.com')) {
+            targetPath = CONFIG.instagramCookiesPath;
+            platformLabel = 'Instagram';
+          } else if (/tiktok/i.test(fname) || /tiktok/i.test(capLower) || content.includes('.tiktok.com')) {
+            targetPath = CONFIG.tiktokCookiesPath;
+            platformLabel = 'TikTok';
+          }
+          fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+          fs.writeFileSync(targetPath, content, 'utf8');
+          await ctx.reply(
+            `✅ <b>Cookies для ${platformLabel} обновлены прямо на сервере!</b>\nФайл: <code>${escapeHtml(path.basename(targetPath))}</code> (${content.split(/\r?\n/).length} строк).\nПерезапускать бота или трогать GitHub не нужно.`,
+            { parse_mode: 'HTML' }
+          );
+        } catch (err) {
+          await ctx.reply(`❌ Не удалось сохранить cookies: ${err.message}`);
+        }
+        return;
+      }
       if (mime.startsWith('video/') || ['.mp4', '.mov', '.mkv', '.webm', '.m4v'].includes(ext)) {
         await handleIncomingVideoDrop(ctx, {
           fileId: ctx.message.document.file_id,
