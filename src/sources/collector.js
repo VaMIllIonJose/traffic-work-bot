@@ -231,6 +231,13 @@ export async function claimViralVideosForUser({
     sources = sources.filter((s) => onlySourceIds.includes(s.id));
   }
 
+  // Cap concurrent sources per request (e.g. pick a fresh random 5 out of 17 IG channels)
+  // so Monid API is never rate-limited/hung and quota lasts 3x longer!
+  if (!onlySourceIds?.length && sources.length > 5) {
+    const shuffled = sources.slice().sort(() => Math.random() - 0.5);
+    sources = shuffled.slice(0, Math.min(6, Math.max(4, count * 2 + 3)));
+  }
+
   const candidates = [];
   const errors = [];
 

@@ -30,6 +30,7 @@ async function runMonid(endpoint, input) {
       endpoint,
       input,
     }),
+    signal: AbortSignal.timeout(18_000),
   });
 
   if (!res.ok) {
