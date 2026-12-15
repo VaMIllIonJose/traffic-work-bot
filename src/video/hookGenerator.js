@@ -286,17 +286,19 @@ export async function pickContextualHookLinesAsync(
   inputPath = '',
   duration = 10
 ) {
+  // 1. Try AI Router (Gemini Vision -> OpenRouter -> Groq) FIRST — 0 MB RAM and <1s!
+  const aiLines = await generateAiVideoHook(inputPath, duration, rawCaption, '');
+  if (aiLines?.length) return aiLines;
+
+  // 2. Only run heavy local Russian OCR if NO AI Vision key is configured AND caption has no Cyrillic
   const cleaned = stripHashtagsAndNoise(rawCaption);
   const hasCyrillic = /[а-яё]/i.test(cleaned);
   let ocrText = '';
-  if (!hasCyrillic && inputPath) {
+  if (!hasCyrillic && inputPath && !isAiRouterEnabled()) {
     ocrText = await extractRussianTextFromVideo(inputPath, duration);
   }
-  // 1. Try AI Router (Gemini Vision -> OpenRouter -> Groq) if any API key is configured in ENV
-  const aiLines = await generateAiVideoHook(inputPath, duration, rawCaption, ocrText);
-  if (aiLines?.length) return aiLines;
 
-  // 2. Guaranteed local fallback (OCR + topic rules + neutral viral hooks)
+  // 3. Guaranteed local fallback (OCR + topic rules + neutral viral hooks)
   const lines = pickContextualHookLines(rawCaption, sourceId, ocrText);
   return lines.length ? lines : ['ОТПРАВЬ ДРУГУ'];
 }

@@ -759,6 +759,7 @@ export async function renderVideo({
     '-map', `[${finalVideoLabel}]`,
     '-map', audioMap,
     '-t', String(duration.toFixed(2)),
+    '-threads', '2',
     '-c:v', 'libx264',
     '-preset', CONFIG.ffmpegPreset,
     '-crf', String(CONFIG.ffmpegCrf),

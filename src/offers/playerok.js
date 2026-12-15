@@ -221,6 +221,7 @@ export async function applyPlayerokStandardOverlay({
     '-map', '[vout]',
     '-map', '0:a:0',
     '-t', String(baseMeta.duration.toFixed(2)),
+    '-threads', '2',
     '-c:v', 'libx264',
     '-preset', CONFIG.ffmpegPreset,
     '-crf', String(CONFIG.ffmpegCrf),

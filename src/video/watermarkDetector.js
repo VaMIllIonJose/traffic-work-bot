@@ -521,31 +521,19 @@ export async function detectWatermarkZones(videoPath, meta, activeDurationOverri
             ts: Math.min(dur - 0.5, fullDur * 0.22),
             range: { startSec: 0, endSec: halfT + 0.9 },
             half: 1,
-            passes: ['hi', 'semi', 'norm'],
-          },
-          {
-            ts: Math.min(dur - 0.5, fullDur * 0.36),
-            range: { startSec: 0, endSec: halfT + 0.9 },
-            half: 1,
-            passes: ['hi'],
+            passes: ['hi', 'semi'],
           },
           {
             ts: Math.min(dur - 0.5, fullDur * 0.67),
             range: { startSec: Math.max(0, halfT - 0.9), endSec: dur + 1 },
             half: 2,
-            passes: ['hi', 'semi', 'norm'],
-          },
-          {
-            ts: Math.min(dur - 0.5, Math.max(halfT + 1.0, dur * 0.78)),
-            range: { startSec: Math.max(0, halfT - 0.9), endSec: dur + 1 },
-            half: 2,
-            passes: ['hi'],
+            passes: ['hi', 'semi'],
           },
         ].filter((s) => s.ts > 0.2 && s.ts < dur)
-      : [{ ts: dur * 0.5, range: { startSec: 0, endSec: dur + 1 }, half: 1, passes: ['hi', 'semi', 'inv', 'norm'] }];
+      : [{ ts: dur * 0.5, range: { startSec: 0, endSec: dur + 1 }, half: 1, passes: ['hi', 'semi'] }];
 
-  // Always upscale ~2x (capped at 2000px) so tiny white IG @handles reach crisp OCR cap-height
-  const sampleW = Math.min(2000, makeEven(meta.width * 2));
+  // Upscale to 1280px (fast + low RAM on 2GB containers while keeping @handles crisp)
+  const sampleW = Math.min(1280, makeEven(meta.width * 1.5));
   const sampleH = makeEven(Math.round((meta.height * sampleW) / meta.width));
 
   const passFilters = {
@@ -674,6 +662,16 @@ export async function detectWatermarkZones(videoPath, meta, activeDurationOverri
       } catch {
         // ignore
       }
+    }
+    // Release Tesseract worker RAM (~350MB) BEFORE heavy FFmpeg x264 render starts (prevents OOM on 2GB containers!)
+    if (workerPromise) {
+      try {
+        const w = await workerPromise;
+        await w.terminate();
+      } catch {
+        // ignore
+      }
+      workerPromise = null;
     }
   }
 
