@@ -2652,9 +2652,13 @@ export function createTelegramBot() {
           { parse_mode: 'HTML' }
         );
         try {
-          const pack = buildPublishingPack(targetItem);
-          const instagramTitle = cfg.igCaptionMode === 'ru' ? pack.reelsRu : pack.reelsJp;
-          const tiktokTitle = pack.tiktok;
+          const itemSeed = Number(targetItem.id) || Date.now();
+          const hook = pickDeterministic(HOOK_POOLS.memes, itemSeed);
+          const igTags = pickDeterministic(IG_HASHTAG_PACKS, itemSeed * 5 + 2);
+          const ttTags = pickDeterministic(TT_HASHTAG_PACKS, itemSeed * 7 + 3);
+          const jpCap = pickDeterministic(JP_WHITEWASH_CAPTIONS, itemSeed * 3 + 1);
+          const instagramTitle = cfg.igCaptionMode === 'ru' ? `${hook}\n\n${igTags}` : jpCap;
+          const tiktokTitle = `${hook}\n${ttTags}`;
           const youtubeTitle = (targetItem.caption && /[а-яё]{4,}/i.test(targetItem.caption))
             ? `${targetItem.caption.slice(0, 75)} #shorts`
             : 'Досмотри до конца 😂 #shorts #приколы';
