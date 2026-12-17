@@ -23,7 +23,7 @@ function escapeHtml(str) {
 async function sendVideoToTelegram(bot, item, renderInfo = {}) {
   const hook = HOOK_CAPTIONS[Math.floor(Math.random() * HOOK_CAPTIONS.length)];
   const ttText = `${hook}\n#приколы #жиза #юмор #мемы #реки`;
-  const igText = `${hook}\n\n#приколы #жиза #юмор #смешно #мемы #рилс #reels`;
+  const igText = `${hook}\n\n#приколы #жиза #юмор #мемы #reels`;
   const viewsStr = item.views ? `🔥 Просмотров у оригинала: <b>${formatCompactViews(item.views)}</b>\n` : '';
   const bannerName = renderInfo?.bannerPath
     ? path.basename(renderInfo.bannerPath)
