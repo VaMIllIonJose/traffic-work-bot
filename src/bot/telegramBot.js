@@ -5,6 +5,7 @@ import { CONFIG, PATHS } from '../config.js';
 import {
   getSources,
   getSourceById,
+  getActiveProfileId, selectProfile, saveProfileName, profileName, styleKey, hasSeenItem,
   upsertSource,
   toggleSource,
   deleteSource,
@@ -34,6 +35,7 @@ import {
   clearUserStyle,
   getUserBackgroundBlur,
   getUserStyleSummary,
+  setHookPosition,
   getUserTemplate,
   saveUserAsset,
   setUserBackgroundBlur,
@@ -53,7 +55,8 @@ import {
   searchAndIngestYoutubeShorts,
 } from '../sources/collector.js';
 import { approveAndStageForPublish } from '../publisher/interface.js';
-import { pickForDonor, recordDonorDecision } from './instagramDonor.js';
+import { pickForDonor, recordDonorDecision, pausedDonors } from './instagramDonor.js';
+import { showProfiles, showProfileStart, showReplays, positionLabel } from './profileMenu.js';
 import {
   analyzeMovieLayout,
   generateMovieStoryCopy,
@@ -77,6 +80,7 @@ const MENU_BTNS = {
   YOUTUBE: '▶️ YouTube',
   ADD_MOVIE: '🎬 Добавить фильм',
   STYLE: '🎨 Стиль',
+  PROFILES: '👤 Профили',
   AUTOPOST: '🤖 Автопостинг',
   PLAN: '📅 План',
   QUEUE: '📋 Очередь',
@@ -89,12 +93,13 @@ function buildMainMenuKeyboard() {
     .text(MENU_BTNS.IG_TT)
     .text(MENU_BTNS.YOUTUBE)
     .row()
-    .text(MENU_BTNS.ADD_MOVIE)
+    .text(MENU_BTNS.PROFILES)
     .text(MENU_BTNS.STYLE)
     .row()
+    .text(MENU_BTNS.ADD_MOVIE)
     .text(MENU_BTNS.AUTOPOST)
-    .text(MENU_BTNS.PLAN)
     .row()
+    .text(MENU_BTNS.PLAN)
     .text(MENU_BTNS.QUEUE)
     .text(MENU_BTNS.STOP)
     .resized()
@@ -125,6 +130,9 @@ function buildSourcePickerKeyboard(prefix, isAdmin = false) {
 
 function buildIgTtModeKeyboard(isAdmin = false) {
   const kb = new InlineKeyboard()
+    .text('📸 Reels с моим пресетом', 'pr:reels').row()
+    .text('🎞 Из одобренных в других профилях', 'pr:library').row()
+    .text('🎨 Настроить пресет', 'style:home').row()
     .text('⚡ Шок / Экшен', 'wiz:go:shock_all:triple_circle:playerok_auto')
     .row()
     .text('😂 Мемы', 'wiz:igtt:cat:memes')
@@ -253,8 +261,18 @@ function buildTemplatePickerKeyboard(itemId, currentTemplateId) {
   return kb;
 }
 
+function bindPreset(chatId, keyboard) {
+  // Telegram keeps old keyboards clickable even after switching profiles.
+  const key = getActiveProfileId(chatId) || 'main';
+  for (const button of keyboard.inline_keyboard.flat()) {
+    if (button.callback_data) button.callback_data += '~' + key;
+  }
+  return keyboard;
+}
+
 function buildStyleMenuKeyboard() {
   return new InlineKeyboard()
+    .text('💬 Расположение надписи', 'style:position').row()
     .text('🖼 Выбрать фон (10 готовых + свой)', 'style:bgmenu')
     .row()
     .text('🌫 Блюр фона', 'style:blurmenu')
@@ -262,7 +280,11 @@ function buildStyleMenuKeyboard() {
     .row()
     .text('📐 Шаблон по умолчанию', 'style:tplmenu')
     .row()
-    .text('♻️ Сбросить к общему стилю', 'style:reset');
+    .text('✏️ Переименовать', 'pr:rename')
+    .text('👤 Профили', 'pr:list:ig').row()
+    .text('♻️ Сбросить стиль профиля', 'style:reset').row()
+    .text('📸 Собрать Reels', 'pr:reels')
+    .text('Все источники', 'pr:start');
 }
 
 function buildBackgroundPickerKeyboard(currentPresetId) {
@@ -406,7 +428,7 @@ function resolveHookPool(sourceId = '') {
 function buildItemCaption(item, badge = '') {
   const lines = [];
   if (badge) lines.push(badge);
-  lines.push(`<b>Уникальный ролик #${item.id}</b>`);
+  lines.push(`<b>Ролик #${item.id}</b> · 👤 ${escapeHtml(profileName(item.assigned_to, item.profile_id || ''))}`);
   if (item.views > 0) {
     lines.push(`🔥 Просмотров у оригинала: <b>${formatCompactViews(item.views)}</b>`);
   }
@@ -493,8 +515,10 @@ export function createTelegramBot() {
   const pendingCoverUpload = new Map(); // chatId -> { itemId: number | null }
   const pendingPlanAdd = new Set(); // chatId waiting for «Name | Platform | Goal»
   const pendingAutopostInput = new Map(); // chatId -> 'apikey' | 'profile'
+  const profileInput = new Map();
 
   function clearUserPendingStates(chatId, { keepMovieRender = false } = {}) {
+    profileInput.delete(chatId);
     pendingUploads.delete(chatId);
     pendingCustomBannerRun.delete(chatId);
     pendingMovieUploads.delete(chatId);
@@ -538,7 +562,7 @@ export function createTelegramBot() {
   }
 
   function getSavedUserOfferMode(chatId) {
-    const saved = getSetting(`user_offer_mode_${chatId}`, '');
+    const saved = getSetting(`user_offer_mode_${styleKey(chatId)}`, '');
     if (['playerok_standard', 'playerok_midroll', 'custom_standard', 'custom_midroll'].includes(saved)) {
       if (saved.startsWith('custom_')) {
         const s = getUserStyleSummary(chatId);
@@ -725,6 +749,8 @@ export function createTelegramBot() {
   async function runViralPickup(
     ctx,
     {
+      profileId = getActiveProfileId(ctx.chat.id),
+      replayId = null,
       count = 1,
       onlyTypes = null,
       onlySourceIds = null,
@@ -737,6 +763,7 @@ export function createTelegramBot() {
     const chatId = String(ctx.chat.id);
     const admin = isAdminChat(chatId);
     if (!(await checkAndNotifyQuotaLimit(ctx))) return;
+    if (profileId !== getActiveProfileId(chatId)) return;
     if (activeRuns.has(chatId)) {
       await ctx.reply('⏳ Для вас уже собирается ролик. Нажмите «⏹ Стоп», если хотите прервать.', {
         reply_markup: buildMainMenuKeyboard(admin),
@@ -756,6 +783,8 @@ export function createTelegramBot() {
       );
       const res = await pickForDonor({
         chatId,
+        profileId,
+        replayId,
         count,
         onlyTypes,
         onlySourceIds,
@@ -781,6 +810,10 @@ export function createTelegramBot() {
         await ctx.reply('⏹ Подбор остановлен.');
       } else if (!res.created.length && res.errors.length && onlyTypes?.length === 1 && onlyTypes[0] === 'instagram') {
         await ctx.reply('Не удалось загрузить Reels. Попробуй позже. Пропуски за ошибки не учитываются.');
+      } else if (!res.created.length && onlyTypes?.length === 1 && onlyTypes[0] === 'instagram' && pausedDonors(chatId, profileId).size) {
+        const paused = pausedDonors(chatId, profileId);
+        const mins = Math.ceil((Math.min(...paused.values()) - Date.now()) / 60000);
+        await ctx.reply(`Сейчас нет подходящих Reels. Каналов на перерыве — ${paused.size}. Ближайший вернётся в подбор через ${Math.max(1,mins)} мин.`);
       } else if (res.created.length === 0) {
         await ctx.reply(
           '😕 Свежих невыданных роликов в выбранных источниках сейчас нет.\nПопробуйте другой раздел (YouTube / Telegram) или киньте ссылку/видео напрямую.',
@@ -829,15 +862,14 @@ export function createTelegramBot() {
     const text = [
       '<b>TRAFFIC WORK — Вирусные RU-ролики</b>',
       '',
-      'Бот ищет <b>самые популярные ролики</b> по просмотрам и выдаёт каждому участнику <b>строго свой уникальный ролик</b> (повторов между людьми нет).',
+      `👤 Сейчас выбран профиль <b>${escapeHtml(profileName(chatId))}</b>.`,
+      'У каждого профиля своя история Reels. После трёх пропусков подряд донор уходит на перерыв на 6 часов.',
       '',
       `• Выдано ${admin ? 'всего' : 'вам'}: <b>${s.total}</b> (одобрено: <b>${s.approved}</b>)`,
       admin ? `• Участников с доступом: <b>${s.teamMembers + 1}</b> | Активных источников: <b>${s.activeSources}</b>` : '',
       '',
-      '<b>Кнопки внизу:</b>',
-      '• <b>🔥 Топ ролик (1 шт)</b> — самый залайканный/просматриваемый свободный ролик',
-      '• <b>🚀 Пачка топ-роликов (3 шт)</b> — сразу 3 уникальных вирусных ролика',
-      '• <b>🎨 Мой стиль</b> — загрузите свой личный фон, баннер и выберите шаблон',
+      '• <b>👤 Профили</b> — выбери или создай профиль для работы.',
+      '• <b>🎨 Стиль</b> — закрепи фон и положение надписи. Текст подбирается по смыслу видео.',
       '• Или просто <b>перешлите видео / киньте ссылку</b> сюда — бот смонтирует в ваш стиль!',
     ]
       .filter(Boolean)
@@ -849,6 +881,22 @@ export function createTelegramBot() {
     });
   }
 
+  async function showYoutubeStart(ctx) {
+      const kb = new InlineKeyboard()
+        .text('🤣 Реакция + ⚪ Круг', 'wiz:yt:tpl:yt_reaction')
+        .text('🤣 Реакция + ⬜ Квадрат', 'wiz:yt:tpl:yt_reaction_square')
+        .row()
+        .text('⚪ Круг (без реакции)', 'wiz:yt:tpl:triple_circle')
+        .text('⬜ Квадрат (без реакции)', 'wiz:yt:tpl:triple_square');
+      await ctx.reply(
+        '▶️ <b>YouTube Shorts</b>\n\n<b>Шаг 1 из 3:</b> Выбери формат видео (кружок/квадрат единого размера с фоном, кольцами и подписью):',
+        {
+          parse_mode: 'HTML',
+          reply_markup: kb,
+        }
+      );
+  }
+
   async function showMyStyle(ctx) {
     const chatId = String(ctx.chat.id);
     const summary = getUserStyleSummary(chatId);
@@ -858,19 +906,20 @@ export function createTelegramBot() {
         ? `Свой (${path.basename(summary.background)})`
         : 'Общий (Золотой закат)';
     const text = [
-      '<b>🎨 Ваш индивидуальный стиль</b>',
+      `<b>🎨 Пресет · ${escapeHtml(profileName(chatId))}</b>`,
+      `💬 ${positionLabel(summary.hookPosition)}. Текст генерируется под ролик.`,
       '',
       `• Шаблон по умолчанию: <code>${escapeHtml(summary.template || 'Авто (по источнику)')}</code>`,
       `• Фон: <b>${escapeHtml(bgName)}</b>`,
       `• Размытие (блюр) фона: <b>${summary.backgroundBlurPct}%</b>`,
       `• Личных баннеров: <b>${summary.banners.length || '0 (используется Playerok)'}</b>`,
       '',
-      'Все ролики, которые вы забираете, будут автоматически собираться с выбранным фоном, блюром и баннером.',
+      'Настройки сохраняются автоматически. Позиция надписи применяется к форматам «Круг» и «Квадрат» с кольцами.',
     ].join('\n');
 
     await ctx.reply(text, {
       parse_mode: 'HTML',
-      reply_markup: buildStyleMenuKeyboard(),
+      reply_markup: bindPreset(chatId, buildStyleMenuKeyboard()),
     });
   }
 
@@ -919,7 +968,7 @@ export function createTelegramBot() {
   async function showQueue(ctx) {
     const chatId = String(ctx.chat.id);
     const admin = isAdminChat(chatId);
-    const pending = getPendingItems(10, admin ? null : chatId);
+    const pending = getPendingItems(10, chatId, getActiveProfileId(chatId));
     if (!pending.length) {
       await ctx.reply('📋 Очередь пуста — все ролики разобраны! Нажми <b>📲 Instagram / TikTok</b> или <b>🎬 Добавить фильм</b>.', {
         parse_mode: 'HTML',
@@ -942,7 +991,7 @@ export function createTelegramBot() {
       kb.text(`🎬 #${it.id}`, `queue:open:${it.id}`);
       if (idx % 2 === 1 || idx === pending.length - 1) kb.row();
     });
-    kb.text('🧹 Очистить список', 'queue:clear');
+    kb.text('🧹 Очистить очередь профиля', 'queue:clear:' + (getActiveProfileId(chatId) || 'main'));
     await ctx.reply(lines.join('\n'), {
       parse_mode: 'HTML',
       reply_markup: kb,
@@ -1016,9 +1065,19 @@ export function createTelegramBot() {
   }
 
   // Commands
-  bot.command(['start', 'help', 'menu'], showMainMenu);
+  bot.command(['start', 'help', 'menu'], async ctx => {
+    clearUserPendingStates(String(ctx.chat.id));
+    await showMainMenu(ctx);
+  });
+  bot.command('profiles', async ctx => {
+    clearUserPendingStates(String(ctx.chat.id));
+    await showProfiles(ctx);
+  });
   bot.command('plan', showDailyPlan);
-  bot.command('style', showMyStyle);
+  bot.command('style', async ctx => {
+    clearUserPendingStates(String(ctx.chat.id));
+    await showMyStyle(ctx);
+  });
   bot.command('stats', showStats);
   bot.command('sources', showSources);
   bot.command('queue', showQueue);
@@ -1156,6 +1215,7 @@ export function createTelegramBot() {
   async function handleStyleAssetUpload(ctx, fileId, extFallback) {
     const chatId = String(ctx.chat.id);
     const kind = pendingUploads.get(chatId);
+    const uploadProfile = getActiveProfileId(chatId);
     if (!kind) return false;
     pendingUploads.delete(chatId);
 
@@ -1166,7 +1226,8 @@ export function createTelegramBot() {
       const res = await fetch(url);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const buf = Buffer.from(await res.arrayBuffer());
-      const saved = saveUserAsset(chatId, kind, buf, ext);
+      if (uploadProfile !== getActiveProfileId(chatId)) throw new Error('Профиль изменился. Загрузи файл ещё раз.');
+      const saved = saveUserAsset(chatId, kind, buf, ext, uploadProfile);
       const customRun = kind === 'banner' ? pendingCustomBannerRun.get(chatId) : null;
       if (customRun) {
         pendingCustomBannerRun.delete(chatId);
@@ -1193,7 +1254,7 @@ export function createTelegramBot() {
         await ctx.reply(
           `✅ Ваш личный фон сохранён (<code>${escapeHtml(path.basename(saved))}</code>)!\n\n` +
             `🌫 <b>Насколько сильно замылить (заблюрить) фон?</b>`,
-          { parse_mode: 'HTML', reply_markup: buildBackgroundBlurKeyboard(curBlur) }
+          { parse_mode: 'HTML', reply_markup: bindPreset(chatId, buildBackgroundBlurKeyboard(curBlur)) }
         );
         return true;
       }
@@ -1579,6 +1640,18 @@ export function createTelegramBot() {
     const text = ctx.message.text.trim();
     if (text.startsWith('/')) return;
 
+    if (profileInput.has(chatId) && !Object.values(MENU_BTNS).includes(text)) {
+      if (activeRuns.has(chatId)) return ctx.reply('Дождись завершения подбора или нажми «Стоп».');
+      const create = profileInput.get(chatId) === 'new';
+      try {
+        saveProfileName(chatId, text, create);
+      } catch (err) {
+        return ctx.reply(err.message);
+      }
+      clearUserPendingStates(chatId);
+      lastPickupParams.delete(chatId);
+      return showMyStyle(ctx);
+    }
     if (text === MENU_BTNS.ADD_MOVIE) {
       clearUserPendingStates(chatId);
       const brand = getMovieBrandConfig(chatId);
@@ -1645,31 +1718,9 @@ export function createTelegramBot() {
       return;
     }
 
-    if (text === MENU_BTNS.IG_TT) {
-      await ctx.reply(
-        '📲 <b>Instagram / TikTok (Playerok)</b>\n\n<b>Шаг 1 из 2:</b> Что собираем?',
-        {
-          parse_mode: 'HTML',
-          reply_markup: buildIgTtModeKeyboard(isAdminChat(ctx.chat.id)),
-        }
-      );
-      return;
-    }
-    if (text === MENU_BTNS.YOUTUBE) {
-      const kb = new InlineKeyboard()
-        .text('🤣 Реакция + ⚪ Круг', 'wiz:yt:tpl:yt_reaction')
-        .text('🤣 Реакция + ⬜ Квадрат', 'wiz:yt:tpl:yt_reaction_square')
-        .row()
-        .text('⚪ Круг (без реакции)', 'wiz:yt:tpl:triple_circle')
-        .text('⬜ Квадрат (без реакции)', 'wiz:yt:tpl:triple_square');
-      await ctx.reply(
-        '▶️ <b>YouTube Shorts</b>\n\n<b>Шаг 1 из 3:</b> Выбери формат видео (кружок/квадрат единого размера с фоном, кольцами и подписью):',
-        {
-          parse_mode: 'HTML',
-          reply_markup: kb,
-        }
-      );
-      return;
+    if ([MENU_BTNS.IG_TT, MENU_BTNS.PROFILES, MENU_BTNS.YOUTUBE].includes(text)) {
+      clearUserPendingStates(chatId);
+      return showProfiles(ctx, text === MENU_BTNS.YOUTUBE ? 'yt' : 'ig');
     }
     if (text === MENU_BTNS.STYLE) {
       clearUserPendingStates(chatId);
@@ -1754,14 +1805,7 @@ export function createTelegramBot() {
     const urlMatch = text.match(/https?:\/\/\S+/i);
     if (!urlMatch) {
       if (/(?:инст|inst|рилс|reels|тикток|tiktok|мем)/i.test(text)) {
-        await ctx.reply(
-          '📲 <b>Instagram / TikTok (Playerok)</b>\n\n<b>Шаг 1 из 2:</b> Что собираем?',
-          {
-            parse_mode: 'HTML',
-            reply_markup: buildIgTtModeKeyboard(isAdminChat(ctx.chat.id)),
-          }
-        );
-        return;
+        return showProfiles(ctx);
       }
       await ctx.reply('Выбери действие кнопкой внизу меню 👇', {
         reply_markup: buildMainMenuKeyboard(),
@@ -1831,8 +1875,61 @@ export function createTelegramBot() {
   // Inline callbacks
   bot.on('callback_query:data', async (ctx) => {
     const chatId = String(ctx.chat.id);
-    const data = ctx.callbackQuery.data || '';
+    const [data, boundProfile] = (ctx.callbackQuery.data || '').split('~');
+    if (boundProfile && boundProfile !== (getActiveProfileId(chatId) || 'main')) {
+      return ctx.answerCallbackQuery({text:'Это меню другого профиля. Открой «Профили» или «Стиль».', show_alert:true});
+    }
     const parts = data.split(':');
+
+    if (parts[0] === 'pr') {
+      const action = parts[1];
+      const id = getActiveProfileId(chatId);
+      if (activeRuns.has(chatId) && !['list','library'].includes(action)) {
+        return ctx.answerCallbackQuery({ text: 'Дождись окончания монтажа или нажми «Стоп».' });
+      }
+      clearUserPendingStates(chatId);
+      if (action === 'new' || action === 'rename') {
+        profileInput.set(chatId, action);
+        await ctx.answerCallbackQuery();
+        return ctx.reply('Пришли название профиля до 28 символов, например «Мемы · Закат». Для отмены нажми «Стоп».');
+      }
+      if (action === 'pick' || action === 'start') {
+        if (action === 'pick') {
+          try { selectProfile(chatId, parts[3] === 'main' ? '' : parts[3]); }
+          catch { return ctx.answerCallbackQuery({ text: 'Профиль не найден.' }); }
+          lastPickupParams.delete(chatId);
+        }
+        await ctx.answerCallbackQuery({ text: '👤 ' + profileName(chatId) });
+        if (parts[2] === 'yt') return showYoutubeStart(ctx);
+        return showProfileStart(ctx, bindPreset(chatId, buildIgTtModeKeyboard(isAdminChat(chatId))));
+      }
+      if (action === 'list' || action === 'library') {
+        await ctx.answerCallbackQuery();
+        if (action === 'list') return showProfiles(ctx, parts[2], Number(parts[3]) || 0);
+        return showReplays(ctx, Number(parts[2]) || undefined);
+      }
+      if (action === 'reels' || action === 'reuse') {
+        const replay = action === 'reuse';
+        const old = replay ? getItemById(Number(parts[3])) : null;
+        if (replay && (parts[2] !== (id || 'main') || old?.assigned_to !== chatId ||
+          !['approved', 'published'].includes(old.status) || (old.profile_id || '') === id ||
+          getSourceById(old.source_id)?.type !== 'instagram' || pausedDonors(chatId).has(old.source_id) ||
+          hasSeenItem(old.source_id, old.external_id, old.url, chatId, id))) {
+          return ctx.answerCallbackQuery({ text: 'Ролик недоступен. Открой список текущего профиля.', show_alert: true });
+        }
+        await ctx.answerCallbackQuery({ text: 'Собираю для «' + profileName(chatId) + '»' });
+        const preferred = getUserTemplate(chatId, id);
+        const templateOverride = ['triple_circle','triple_square'].includes(preferred) ? preferred : 'triple_circle';
+        continuePickup(ctx, {
+          profileId: id, count: 1, onlyTypes: ['instagram'], categoryFilter: replay ? null : 'memes',
+          replayId: old?.id, onlySourceIds: replay ? [old.source_id] : null,
+          templateOverride, offerMode: getSavedUserOfferMode(chatId),
+          label: profileName(chatId, id) + (replay ? ' · из одобренных' : ' · Reels'),
+        });
+        return;
+      }
+      return ctx.answerCallbackQuery();
+    }
 
     // Movie upload & top/bottom banner repositioning callbacks
     if (parts[0] === 'movie') {
@@ -2159,7 +2256,7 @@ export function createTelegramBot() {
         clearUserPendingStates(chatId);
         pendingUploads.set(chatId, 'banner');
         pendingCustomBannerRun.set(chatId, { srcKey, tplId, offerMode });
-        setSetting(`user_offer_mode_${chatId}`, offerMode);
+        setSetting(`user_offer_mode_${styleKey(chatId)}`, offerMode);
         await ctx.answerCallbackQuery({ text: '📤 Жду файл баннера (JPG / PNG / MP4)' }).catch(() => {});
         await ctx
           .editMessageText(
@@ -2214,7 +2311,7 @@ export function createTelegramBot() {
         const offerMode = isYt ? parts[3] : parts[4];
         const srcKey = isYt ? parts[4] : parts[2];
         if (!isYt && ['playerok_standard', 'playerok_midroll', 'custom_standard', 'custom_midroll'].includes(offerMode)) {
-          setSetting(`user_offer_mode_${chatId}`, offerMode);
+          setSetting(`user_offer_mode_${styleKey(chatId)}`, offerMode);
         }
         if (srcKey === 'local' && !isAdminChat(ctx.chat.id)) {
           await ctx.answerCallbackQuery({ text: '🔒 Личная папка доступна только администратору' }).catch(() => {});
@@ -2278,7 +2375,11 @@ export function createTelegramBot() {
         return;
       }
       if (sub === 'clear') {
-        const pending = getPendingItems(50, isAdminChat(chatId) ? null : chatId);
+        if (parts[2] !== (getActiveProfileId(chatId) || 'main')) {
+          await ctx.answerCallbackQuery({text:'Открой очередь текущего профиля заново.'});
+          return;
+        }
+        const pending = getPendingItems(50, chatId, getActiveProfileId(chatId));
         for (const it of pending) {
           updateItem(it.id, { status: 'archived' });
         }
@@ -2478,6 +2579,31 @@ export function createTelegramBot() {
 
     // Personal style actions
     if (parts[0] === 'style') {
+      profileInput.delete(chatId);
+      if (activeRuns.has(chatId) && !['home','position','bgmenu','blurmenu','tplmenu'].includes(parts[1])) {
+        await ctx.answerCallbackQuery({ text: 'Дождись окончания монтажа или нажми «Стоп».' });
+        return;
+      }
+      if (parts[1] === 'position') {
+        const id = getActiveProfileId(chatId) || 'main';
+        await ctx.answerCallbackQuery();
+        await ctx.reply(`💬 Где поставить надпись в профиле «${profileName(chatId)}»?\n\nТекст бот придумает для каждого ролика. Постоянный баннер займёт свободное место. Мидролл останется отдельной вставкой.`, {
+          reply_markup: new InlineKeyboard()
+            .text('1 · Между кружком и кольцами', 'style:hook:between:' + id).row()
+            .text('2 · Над кружком, баннер под ним', 'style:hook:top:' + id).row()
+            .text('← К пресету', 'style:home'),
+        });
+        return;
+      }
+      if (parts[1] === 'hook') {
+        if (parts[3] !== (getActiveProfileId(chatId) || 'main')) {
+          await ctx.answerCallbackQuery({text:'Сначала выбери нужный профиль.'});
+          return;
+        }
+        setHookPosition(chatId, parts[2]);
+        await ctx.answerCallbackQuery({text:'Положение сохранено'});
+        return showMyStyle(ctx);
+      }
       if (parts[1] === 'home') {
         await ctx.answerCallbackQuery().catch(() => {});
         await showMyStyle(ctx);
@@ -2488,19 +2614,19 @@ export function createTelegramBot() {
         const galleryPath = path.join(PATHS.assets, 'backgrounds', 'gallery_10.png');
         await ctx.answerCallbackQuery().catch(() => {});
         const captionText =
-          '🖼 <b>Выбери фон (10 динамических от программы или свой):</b>\n\n' +
+          `🖼 <b>Выбери фон для «${escapeHtml(profileName(chatId))}»</b>\n\n` +
           'После выбора сразу задашь силу блюра от <b>0%</b> до <b>100%</b>. Все видео-фоны автоматически зацикливаются под длину ролика!';
         if (fs.existsSync(galleryPath)) {
           await ctx.replyWithPhoto(new InputFile(galleryPath), {
             caption: captionText,
             parse_mode: 'HTML',
-            reply_markup: buildBackgroundPickerKeyboard(summary.backgroundPreset?.id || ''),
+            reply_markup: bindPreset(chatId, buildBackgroundPickerKeyboard(summary.backgroundPreset?.id || '')),
           });
         } else {
           await ctx
             .editMessageText(captionText, {
               parse_mode: 'HTML',
-              reply_markup: buildBackgroundPickerKeyboard(summary.backgroundPreset?.id || ''),
+              reply_markup: bindPreset(chatId, buildBackgroundPickerKeyboard(summary.backgroundPreset?.id || '')),
             })
             .catch(() => {});
         }
@@ -2517,12 +2643,12 @@ export function createTelegramBot() {
         const curBlur = getUserBackgroundBlur(chatId);
         await ctx.answerCallbackQuery({ text: `✅ Фон: ${found.label}` }).catch(() => {});
         await ctx
-          .editMessageText(
+          .reply(
             `✅ Выбран фон: <b>${escapeHtml(found.label)}</b>\n\n` +
               `🌫 <b>Насколько сильно замылить (заблюрить) этот фон?</b>`,
             {
               parse_mode: 'HTML',
-              reply_markup: buildBackgroundBlurKeyboard(curBlur),
+              reply_markup: bindPreset(chatId, buildBackgroundBlurKeyboard(curBlur)),
             }
           )
           .catch(() => {});
@@ -2536,7 +2662,7 @@ export function createTelegramBot() {
             `🌫 <b>Сила размытия (блюра) фона</b>\nСейчас: <b>${curBlur}%</b>\n\nВыбери нужную степень замыливания:`,
             {
               parse_mode: 'HTML',
-              reply_markup: buildBackgroundBlurKeyboard(curBlur),
+              reply_markup: bindPreset(chatId, buildBackgroundBlurKeyboard(curBlur)),
             }
           )
           .catch(() => {});
@@ -2562,7 +2688,7 @@ export function createTelegramBot() {
       if (parts[1] === 'tplmenu') {
         await ctx.answerCallbackQuery();
         await ctx.editMessageReplyMarkup({
-          reply_markup: buildUserTemplatePickerKeyboard(getUserTemplate(chatId)),
+          reply_markup: bindPreset(chatId, buildUserTemplatePickerKeyboard(getUserTemplate(chatId))),
         });
         return;
       }
@@ -2644,6 +2770,9 @@ export function createTelegramBot() {
         if (targetItem.assigned_to && String(targetItem.assigned_to) !== chatId && !isAdminChat(chatId)) {
           await ctx.answerCallbackQuery({ text: 'Это ролик другого участника', show_alert: true }).catch(() => {});
           return;
+        }
+        if (targetItem.assigned_to === chatId && (targetItem.profile_id || '') !== getActiveProfileId(chatId)) {
+          return ctx.answerCallbackQuery({text:'Открой профиль этого ролика перед публикацией.',show_alert:true});
         }
         if (!isUserAutopostReady(chatId)) {
           await ctx.answerCallbackQuery({ text: 'Сначала настрой Автопостинг', show_alert: true }).catch(() => {});
@@ -2741,6 +2870,10 @@ export function createTelegramBot() {
     if (item.assigned_to && String(item.assigned_to) !== chatId &&
         (!isAdminChat(chatId) || getSourceById(item.source_id)?.type === 'instagram')) {
       await ctx.answerCallbackQuery({ text: 'Это ролик другого участника', show_alert: true });
+      return;
+    }
+    if (String(item.assigned_to) === chatId && (item.profile_id || '') !== getActiveProfileId(chatId)) {
+      await ctx.answerCallbackQuery({ text: 'Сначала выбери профиль «' + profileName(chatId, item.profile_id || '') + '».', show_alert: true });
       return;
     }
     if (item.status === 'rejected' || (['approve', 'reject'].includes(action) && item.status !== 'pending_mod')) {

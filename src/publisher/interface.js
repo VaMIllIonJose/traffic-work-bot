@@ -25,6 +25,7 @@ export async function approveAndStageForPublish(item) {
 
   const manifest = {
     itemId: item.id,
+    styleProfileId: item.profile_id || '',
     sourceId: item.source_id,
     externalId: item.external_id,
     sourceUrl: item.url,

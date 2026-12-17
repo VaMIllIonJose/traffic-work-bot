@@ -88,6 +88,44 @@ for (const alterSql of [
   }
 }
 
+// Empty profile id denotes the original account, including all pre-profile items.
+export function getActiveProfileId(chatId) {
+  return getSetting(`active_style_${chatId}`, '');
+}
+
+export function styleKey(chatId, profileId = getActiveProfileId(chatId)) {
+  if (profileId && !/^p\d+$/.test(profileId)) throw new Error('Некорректный профиль');
+  return profileId ? `${chatId}_${profileId}` : String(chatId);
+}
+
+export function listProfiles(chatId) {
+  return JSON.parse(getSetting(`style_profiles_${chatId}`, '[{"id":"","name":"Основной"}]'));
+}
+
+export function selectProfile(chatId, id) {
+  if (!listProfiles(chatId).some(p => p.id === id)) throw new Error('Профиль не найден');
+  setSetting(`active_style_${chatId}`, id);
+}
+
+export function saveProfileName(chatId, value, create = false) {
+  const name = String(value).trim().replace(/\s+/g, ' ');
+  const profiles = listProfiles(chatId);
+  const id = create ? 'p' + profiles.length : getActiveProfileId(chatId);
+  if (!name || [...name].length > 28) throw new Error('Название должно содержать от 1 до 28 символов.');
+  if (profiles.some(p => p.id !== id && p.name.toLowerCase() === name.toLowerCase())) {
+    throw new Error('Такое название уже есть. Введи другое.');
+  }
+  if (create) profiles.push({ id, name });
+  else profiles.find(p => p.id === id).name = name;
+  setSetting(`style_profiles_${chatId}`, JSON.stringify(profiles));
+  selectProfile(chatId, id);
+  return id;
+}
+
+export function profileName(chatId, id = getActiveProfileId(chatId)) {
+  return listProfiles(chatId).find(p => p.id === id)?.name || 'Основной';
+}
+
 export function getAllowedUsers() {
   try {
     return JSON.parse(getSetting('allowed_users', '{}'));
@@ -247,21 +285,23 @@ function instagramCode(url) {
 }
 db.function('instagram_code', { deterministic: true }, instagramCode);
 db.exec('CREATE INDEX IF NOT EXISTS items_by_owner_source ON items(assigned_to, source_id)');
+db.exec("CREATE INDEX IF NOT EXISTS items_by_profile ON items(assigned_to, COALESCE(profile_id, ''), id)");
 const seenReel = db.prepare(`
   SELECT 1 FROM items
   WHERE assigned_to = ? AND (source_id = ? OR status != 'rejected')
+    AND COALESCE(profile_id, '') = ?
     AND (external_id IN (?, ?) OR (url != '' AND url = ?) OR instagram_code(url) = ?)
   LIMIT 1
 `);
 
-export function hasSeenItem(sourceId, externalId, url = '', assignedTo = '') {
+export function hasSeenItem(sourceId, externalId, url = '', assignedTo = '', profileId = getActiveProfileId(assignedTo)) {
   const ext = String(externalId);
   const uid = String(assignedTo || '').trim();
   if (uid) {
     const scopedExt = `${ext}::u${uid}`;
     const code = instagramCode(url);
     if (code || getSourceById(sourceId)?.type === 'instagram') {
-      return Boolean(seenReel.get(uid, sourceId, ext, scopedExt, String(url), code || null));
+      return Boolean(seenReel.get(uid, sourceId, profileId, ext, scopedExt, String(url), code || null));
     }
     const row = url
       ? db
@@ -296,8 +336,8 @@ export function createItem({
   templateId,
   bannerUsed = '',
   status = 'pending_mod',
-  profileId = '',
   assignedTo = '',
+  profileId = getActiveProfileId(assignedTo),
   views = 0,
   renderOptions = {},
 }) {
@@ -373,7 +413,21 @@ export function updateItem(id, patch) {
   return getItemById(id);
 }
 
-export function getPendingItems(limit = 20, assignedTo = null) {
+export function reusableReels(chatId, profileId, beforeId = Number.MAX_SAFE_INTEGER) {
+  return db.prepare(`
+    SELECT i.* FROM items i JOIN sources s ON s.id = i.source_id
+    WHERE i.assigned_to = ? AND COALESCE(i.profile_id, '') != ?
+      AND i.status IN ('approved', 'published') AND i.id < ?
+      AND s.type = 'instagram' AND s.enabled = 1 AND i.url != ''
+    ORDER BY i.id DESC LIMIT 30
+  `).all(String(chatId), profileId, beforeId);
+}
+
+export function getPendingItems(limit = 20, assignedTo = null, profileId = null) {
+  if (assignedTo && profileId !== null) {
+    return db.prepare("SELECT * FROM items WHERE status = 'pending_mod' AND assigned_to = ? AND COALESCE(profile_id, '') = ? ORDER BY id DESC LIMIT ?")
+      .all(String(assignedTo), profileId, limit);
+  }
   if (assignedTo) {
     return db
       .prepare(

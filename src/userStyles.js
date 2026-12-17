@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { PATHS } from './config.js';
-import { getSetting, setSetting } from './db.js';
+import { getSetting, setSetting, getActiveProfileId, styleKey } from './db.js';
 
 const MEDIA_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.mp4', '.webm', '.mov']);
 
@@ -25,49 +25,49 @@ export function resolveBuiltinBackgroundPath(presetId) {
   return fs.existsSync(full) ? full : null;
 }
 
-export function userAssetsDir(chatId) {
-  return path.join(PATHS.assets, 'users', String(chatId));
+export function userAssetsDir(chatId, profileId = getActiveProfileId(chatId)) {
+  return profileId ? path.join(PATHS.data, 'styles', styleKey(chatId, profileId)) : path.join(PATHS.assets, 'users', String(chatId));
 }
 
-export function userBannersDir(chatId) {
-  return path.join(userAssetsDir(chatId), 'banners');
+export function userBannersDir(chatId, profileId = getActiveProfileId(chatId)) {
+  return path.join(userAssetsDir(chatId, profileId), 'banners');
 }
 
-export function getUserTemplate(chatId) {
-  return getSetting(`user_tpl_${chatId}`, '') || null;
+export function getUserTemplate(chatId, profileId = getActiveProfileId(chatId)) {
+  return getSetting(`user_tpl_${styleKey(chatId, profileId)}`, '') || null;
 }
 
-export function setUserTemplate(chatId, templateId) {
-  setSetting(`user_tpl_${chatId}`, templateId || '');
+export function setUserTemplate(chatId, templateId, profileId = getActiveProfileId(chatId)) {
+  setSetting(`user_tpl_${styleKey(chatId, profileId)}`, templateId || '');
 }
 
-export function getUserBackgroundPreset(chatId) {
-  return getSetting(`user_bg_preset_${chatId}`, '') || null;
+export function getUserBackgroundPreset(chatId, profileId = getActiveProfileId(chatId)) {
+  return getSetting(`user_bg_preset_${styleKey(chatId, profileId)}`, '') || null;
 }
 
-export function setUserBackgroundPreset(chatId, presetId) {
-  setSetting(`user_bg_preset_${chatId}`, presetId || '');
+export function setUserBackgroundPreset(chatId, presetId, profileId = getActiveProfileId(chatId)) {
+  setSetting(`user_bg_preset_${styleKey(chatId, profileId)}`, presetId || '');
 }
 
-export function getUserBackgroundBlur(chatId) {
-  const raw = Number.parseInt(getSetting(`user_bg_blur_${chatId}`, '0'), 10);
+export function getUserBackgroundBlur(chatId, profileId = getActiveProfileId(chatId)) {
+  const raw = Number.parseInt(getSetting(`user_bg_blur_${styleKey(chatId, profileId)}`, '0'), 10);
   if (!Number.isFinite(raw)) return 0;
   return Math.max(0, Math.min(100, raw));
 }
 
-export function setUserBackgroundBlur(chatId, blurPct) {
+export function setUserBackgroundBlur(chatId, blurPct, profileId = getActiveProfileId(chatId)) {
   const pct = Math.max(0, Math.min(100, Number.parseInt(String(blurPct || 0), 10) || 0));
-  setSetting(`user_bg_blur_${chatId}`, String(pct));
+  setSetting(`user_bg_blur_${styleKey(chatId, profileId)}`, String(pct));
   return pct;
 }
 
-export function getUserBackground(chatId) {
-  const presetId = getUserBackgroundPreset(chatId);
+export function getUserBackground(chatId, profileId = getActiveProfileId(chatId)) {
+  const presetId = getUserBackgroundPreset(chatId, profileId);
   if (presetId) {
     const presetPath = resolveBuiltinBackgroundPath(presetId);
     if (presetPath) return presetPath;
   }
-  const dir = userAssetsDir(chatId);
+  const dir = userAssetsDir(chatId, profileId);
   if (!fs.existsSync(dir)) return null;
   const f = fs
     .readdirSync(dir)
@@ -75,8 +75,8 @@ export function getUserBackground(chatId) {
   return f ? path.join(dir, f) : null;
 }
 
-export function listUserBanners(chatId) {
-  const dir = userBannersDir(chatId);
+export function listUserBanners(chatId, profileId = getActiveProfileId(chatId)) {
+  const dir = userBannersDir(chatId, profileId);
   if (!fs.existsSync(dir)) return [];
   return fs
     .readdirSync(dir)
@@ -85,20 +85,20 @@ export function listUserBanners(chatId) {
     .map((n) => path.join(dir, n));
 }
 
-export function pickUserBanner(chatId) {
-  const list = listUserBanners(chatId);
+export function pickUserBanner(chatId, profileId = getActiveProfileId(chatId)) {
+  const list = listUserBanners(chatId, profileId);
   if (!list.length) return null;
-  const key = `user_banner_idx_${chatId}`;
+  const key = `user_banner_idx_${styleKey(chatId, profileId)}`;
   const idx = Number.parseInt(getSetting(key, '0'), 10) || 0;
   setSetting(key, String((idx + 1) % list.length));
   return list[idx % list.length];
 }
 
-export function saveUserAsset(chatId, kind, buffer, ext = '.png') {
+export function saveUserAsset(chatId, kind, buffer, ext = '.png', profileId = getActiveProfileId(chatId)) {
   const cleanExt = ext.startsWith('.') ? ext.toLowerCase() : `.${ext.toLowerCase()}`;
   if (kind === 'bg') {
-    setUserBackgroundPreset(chatId, '');
-    const dir = userAssetsDir(chatId);
+    setUserBackgroundPreset(chatId, '', profileId);
+    const dir = userAssetsDir(chatId, profileId);
     fs.mkdirSync(dir, { recursive: true });
     for (const n of fs.readdirSync(dir)) {
       if (n.startsWith('bg.')) fs.unlinkSync(path.join(dir, n));
@@ -108,31 +108,43 @@ export function saveUserAsset(chatId, kind, buffer, ext = '.png') {
     return out;
   }
 
-  const dir = userBannersDir(chatId);
+  const dir = userBannersDir(chatId, profileId);
   fs.mkdirSync(dir, { recursive: true });
   const out = path.join(dir, `banner_${Date.now()}${cleanExt}`);
   fs.writeFileSync(out, buffer);
   return out;
 }
 
-export function clearUserStyle(chatId) {
-  const dir = userAssetsDir(chatId);
+export function clearUserStyle(chatId, profileId = getActiveProfileId(chatId)) {
+  const dir = userAssetsDir(chatId, profileId);
   if (fs.existsSync(dir)) {
     fs.rmSync(dir, { recursive: true, force: true });
   }
-  setUserTemplate(chatId, '');
-  setUserBackgroundPreset(chatId, '');
-  setUserBackgroundBlur(chatId, 0);
+  setUserTemplate(chatId, '', profileId);
+  setUserBackgroundPreset(chatId, '', profileId);
+  setUserBackgroundBlur(chatId, 0, profileId);
+  setHookPosition(chatId, 'between', profileId);
+  setSetting(`user_offer_mode_${styleKey(chatId, profileId)}`, '');
 }
 
-export function getUserStyleSummary(chatId) {
-  const presetId = getUserBackgroundPreset(chatId);
+export function getUserStyleSummary(chatId, profileId = getActiveProfileId(chatId)) {
+  const presetId = getUserBackgroundPreset(chatId, profileId);
   const presetObj = BUILTIN_BACKGROUNDS.find((b) => b.id === presetId) || null;
   return {
-    template: getUserTemplate(chatId),
-    background: getUserBackground(chatId),
+    hookPosition: getHookPosition(chatId, profileId),
+    template: getUserTemplate(chatId, profileId),
+    background: getUserBackground(chatId, profileId),
     backgroundPreset: presetObj,
-    backgroundBlurPct: getUserBackgroundBlur(chatId),
-    banners: listUserBanners(chatId),
+    backgroundBlurPct: getUserBackgroundBlur(chatId, profileId),
+    banners: listUserBanners(chatId, profileId),
   };
+}
+
+export function getHookPosition(chatId, profileId = getActiveProfileId(chatId)) {
+  return getSetting(`style_hook_position_${styleKey(chatId, profileId)}`, 'between');
+}
+
+export function setHookPosition(chatId, position, profileId = getActiveProfileId(chatId)) {
+  if (!['between', 'top'].includes(position)) throw new Error('Выбери положение надписи');
+  setSetting(`style_hook_position_${styleKey(chatId, profileId)}`, position);
 }

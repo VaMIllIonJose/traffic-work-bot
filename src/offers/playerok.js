@@ -186,6 +186,7 @@ export async function applyPlayerokStandardOverlay({
   chromaBlend = 0.08,
   bannerWidth = 780,
   bannerY = 85,
+  slotHeight = null,
   fadeIn = true,
   outW = 1080,
   outH = 1920,
@@ -214,10 +215,13 @@ export async function applyPlayerokStandardOverlay({
   // Clean frame 0 + smooth 0.25s fade-in matching @lampa.krugi / @chamel1x / @wwpixd
   const fadeFilter = fadeIn ? ',fade=t=in:st=0.05:d=0.25:alpha=1' : '';
   const cropPart = isPlayerokSquareVideo ? 'crop=iw:ih*0.62:0:ih*0.19,' : '';
-  const scalePart = isImage
+  const scalePart = slotHeight
+    ? `scale=${bannerWidth}:${slotHeight - 6}:force_original_aspect_ratio=decrease`
+    : isImage
     ? `scale=${Math.min(bannerWidth, 860)}:310:force_original_aspect_ratio=decrease`
     : `scale=${bannerWidth}:-1`;
-  const effectiveY = isImage ? Math.max(24, Math.round(bannerY)) : Math.round(bannerY);
+  const effectiveY = slotHeight ? `${bannerY}+(${slotHeight}-h)/2` :
+    isImage ? Math.max(24, Math.round(bannerY)) : Math.round(bannerY);
 
   const filterComplex = [
     `[0:v]fps=${outFps},scale=${outW}:${outH}:force_original_aspect_ratio=increase,crop=${outW}:${outH},setsar=1[base]`,

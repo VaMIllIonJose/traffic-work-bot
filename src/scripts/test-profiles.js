@@ -1,0 +1,151 @@
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { CONFIG, PATHS } from '../config.js';
+import path from 'node:path';
+import os from 'node:os';
+
+Object.assign(PATHS, { dbFile: ':memory:', sourcesFile: path.join(os.tmpdir(), 'unused-profile-test.json') });
+Object.assign(CONFIG, { adminChatId: '801', telegramBotToken: '801:offline', monidApiKey: 'offline' });
+const { default: db, upsertSource, createItem, getItemById, getActiveProfileId, hasSeenItem,
+  listProfiles, profileName, selectProfile, saveProfileName, getPendingItems, reusableReels, setSetting } = await import('../db.js');
+const { getDonor, pausedDonors, recordDonorDecision: decide, pickForDonor: pick, SESSION_MS } = await import('../bot/instagramDonor.js');
+const { getUserStyleSummary, setHookPosition, setUserBackgroundPreset, setUserBackgroundBlur, setUserTemplate, userAssetsDir } = await import('../userStyles.js');
+const { claimViralVideosForUser: claim } = await import('../sources/collector.js');
+after(() => db.close());
+for (const id of ['donor1', 'donor2','donor3']) upsertSource({id,type:'instagram',target:'@'+id});
+const reel = (uid, status, code, sourceId='donor1') => createItem({
+  assignedTo: uid, sourceId, externalId:code, url:'https://instagram.com/reel/'+code+'/', templateId:'triple_circle', status,
+});
+
+test('profile isolation: old approvals, rejections, queue, saved preset, aliases and rename', () => {
+  const uid='701';
+  setSetting('user_bg_preset_701','sunset');
+  const old = reel(uid,'approved','a1');
+  const rejected = reel(uid,'rejected','r1');
+  const pending = reel(uid,'pending_mod','p1');
+  assert.equal(old.profile_id,'');
+  assert.equal(hasSeenItem('donor1','r1',rejected.url,uid),true);
+  assert.equal(hasSeenItem('donor2','r1',rejected.url,uid),false);
+  assert.equal(hasSeenItem('donor2','a1',old.url,uid),true);
+  const id=saveProfileName(uid,'Второй',true);
+  assert.equal(getActiveProfileId(uid),id);
+  assert.equal(hasSeenItem('donor1','a1',old.url,uid),false);
+  assert.equal(hasSeenItem('donor1','r1',rejected.url,uid),false);
+  assert.deepEqual(getPendingItems(10,uid,id),[]);
+  assert.equal(reusableReels(uid,id)[0].id,old.id);
+  assert.deepEqual(reusableReels('702',id),[]);
+  assert.notEqual(userAssetsDir(uid,id),userAssetsDir(uid,''));
+  setUserBackgroundPreset(uid,'cs_surf_2');
+  setUserBackgroundBlur(uid,50);
+  setUserTemplate(uid,'triple_square');
+  setHookPosition(uid,'top');
+  reel(uid,'approved','a1');
+  assert.equal(hasSeenItem('donor1','renamed','https://instagram.com/p/a1/?igsh=hash',uid),true);
+  assert.equal(hasSeenItem('donor1','a1',old.url,'702'),false);
+  saveProfileName(uid,'Второй после переименования');
+  assert.equal(getActiveProfileId(uid),id);
+  assert.throws(()=>selectProfile('702',id));
+  selectProfile(uid,'');
+  assert.equal(getPendingItems(10,uid,'')[0].id,pending.id);
+  assert.equal(getUserStyleSummary(uid).backgroundPreset.id,'sunset');
+  assert.equal(getUserStyleSummary(uid).hookPosition,'between');
+  assert.equal(getUserStyleSummary(uid).backgroundBlurPct,0);
+  assert.equal(getUserStyleSummary(uid,id).template,'triple_square');
+  assert.equal(getUserStyleSummary(uid,id).hookPosition,'top');
+  assert.equal(getUserStyleSummary(uid,id).backgroundBlurPct,50);
+  assert.equal(getUserStyleSummary(uid,id).backgroundPreset.id,'cs_surf_2');
+});
+
+test('separate six-hour cooldowns survive donor changes, block fetching, expire without clearing history', async t=>{
+  const uid='703';
+  let now=1700000000000;
+  t.mock.method(Date,'now',()=>now);
+  const calls=[];
+  t.mock.method(globalThis,'fetch',async(_,init)=>{
+    calls.push(JSON.parse(init.body).input.handle);
+    return Response.json({output:{reels:[]}});
+  });
+  const card = source_id => ({assigned_to:uid,source_id,template_id:'triple_circle'});
+  const skip3 = id => { for(let i=0;i<3;i++) decide(uid,card(id),'reject'); };
+  const run=()=>claim({chatId:uid,onlyTypes:['instagram']});
+  decide(uid,card('donor1'),'approve');
+  reel(uid,'rejected','skipped');
+  skip3('donor1');
+  now+=3600000;
+  await pick({chatId:uid,onlyTypes:['instagram']},async opts=>{
+    await opts.onItemReady({source_id:'donor2'});
+    return {created:[{}],errors:[]};
+  });
+  skip3('donor2');
+  await run();
+  assert.deepEqual(calls,['donor3']);
+  assert.equal(pausedDonors(uid).size,2);
+  saveProfileName(uid,'Другой',true);
+  assert.equal(pausedDonors(uid).size,0);
+  assert.equal(getDonor(uid),null);
+  selectProfile(uid,'');
+  now+=SESSION_MS-3600000-1;
+  assert.equal(pausedDonors(uid).size,2);
+  now++;
+  await run();
+  assert.ok(calls.includes('donor1'));
+  assert.ok(!calls.includes('donor2'));
+  assert.equal(hasSeenItem('donor1','skipped','',uid),true);
+  now+=3600000;
+  assert.equal(pausedDonors(uid).size,0);
+  assert.equal(getDonor(uid),null);
+  decide(uid,card('donor1'),'approve');
+  now+=SESSION_MS-1;
+  decide(uid,card('donor1'),'reject');
+  assert.equal(getDonor(uid).skips,1);
+  now++;
+  assert.equal(getDonor(uid),null);
+});
+
+test('Telegram profile setup, signed-in user only, stale cards and cross-profile library',async t=>{
+  const {createTelegramBot}=await import('../bot/telegramBot.js');
+  const {bot}=createTelegramBot();
+  bot.botInfo={id:900,is_bot:true,first_name:'Test',username:'example_bot'};
+  const messages=[];
+  bot.api.config.use(async (_,method,payload)=>{
+    if(method==='sendMessage') messages.push(payload);
+    return {ok:true,result:{message_id:77}};
+  });
+  t.mock.method(globalThis,'fetch',async()=>{throw Error('Unexpected network');});
+  let seq=0;
+  const chat={id:801,type:'private',first_name:'Tester'};
+  const from={...chat,is_bot:false};
+  const msg=text=>bot.handleUpdate({update_id:++seq,message:{message_id:seq,date:1,chat,from,text}});
+  const tap=data=>bot.handleUpdate({update_id:++seq,callback_query:{id:String(seq),data,chat_instance:'test',from,
+    message:{message_id:seq,date:1,chat,from:bot.botInfo}}});
+  const buttons=()=>messages.at(-1).reply_markup.inline_keyboard.flat().map(b=>b.callback_data);
+  const uid='801',old=reel(uid,'approved','approved1'),pending=reel(uid,'pending_mod','pending1');
+  await msg('📲 Instagram / TikTok');
+  assert.ok(buttons().includes('pr:new'));
+  await tap('pr:new');
+  await msg('Сакура');
+  assert.equal(profileName(uid),'Сакура');
+  assert.equal(listProfiles(uid).length,2);
+  await tap('style:setbg:mc_village');
+  await tap('style:setblur:25');
+  await tap('style:position');
+  assert.ok(buttons().includes('style:hook:top:p1'));
+  await tap('style:hook:top:p1');
+  await tap('mod:reject:'+pending.id);
+  assert.equal(getItemById(pending.id).status,'pending_mod');
+  await tap('pr:library');
+  assert.ok(buttons().includes('pr:reuse:p1:'+old.id));
+  await tap('pr:pick:ig:main');
+  assert.equal(getActiveProfileId(uid),'');
+  await tap('style:setbg:parkour~p1');
+  assert.equal(getUserStyleSummary(uid).backgroundPreset,null);
+  await tap('style:hook:top:p1');
+  assert.equal(getUserStyleSummary(uid).hookPosition,'between');
+  await tap('pr:pick:ig:p1');
+  assert.ok(buttons().includes('pr:reels~p1'));
+  assert.ok(messages.at(-1).text.includes('Сакура'));
+  assert.equal(getUserStyleSummary(uid).hookPosition,'top');
+  assert.equal(getUserStyleSummary(uid).backgroundBlurPct,25);
+  assert.equal(getUserStyleSummary(uid).backgroundPreset.id,'mc_village');
+  assert.equal(globalThis.fetch.mock.callCount(),0);
+});

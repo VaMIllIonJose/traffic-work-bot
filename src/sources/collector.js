@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CONFIG, PATHS, ROOT_DIR } from '../config.js';
 import {
+  getActiveProfileId,
   getSources,
   hasSeenItem,
   createItem,
@@ -12,7 +13,8 @@ import { probeVideo } from '../video/probe.js';
 import { isSolidScreenGarbage } from '../video/autoCrop.js';
 import { evaluateViralQualityWithVision, verifyRenderedVideoWithVision } from '../ai/aiRouter.js';
 import { renderVideo } from '../video/renderer.js';
-import { getUserBackground, getUserBackgroundBlur, getUserTemplate, pickUserBanner } from '../userStyles.js';
+import { pausedDonors } from '../bot/instagramDonor.js';
+import { getHookPosition, getUserBackground, getUserBackgroundBlur, getUserTemplate, pickUserBanner } from '../userStyles.js';
 import { cleanCaption } from './captionCleaner.js';
 import { fetchTelegramChannelVideos, downloadTelegramVideo } from './telegramPublic.js';
 import {
@@ -50,7 +52,7 @@ export function runSerializedRender(fn) {
 // In-memory reservation set prevents two concurrent users from ever claiming the same candidate
 const inFlightClaims = new Set();
 
-function resolveUserRenderOverrides(chatId, fallbackTemplate) {
+function resolveUserRenderOverrides(chatId, fallbackTemplate, profileId) {
   if (!chatId) {
     return {
       templateId: fallbackTemplate,
@@ -60,10 +62,11 @@ function resolveUserRenderOverrides(chatId, fallbackTemplate) {
     };
   }
   return {
-    templateId: getUserTemplate(chatId) || fallbackTemplate,
-    bannerOverride: pickUserBanner(chatId),
-    backgroundOverride: getUserBackground(chatId),
-    backgroundBlurPct: getUserBackgroundBlur(chatId),
+    hookPosition: getHookPosition(chatId, profileId),
+    templateId: getUserTemplate(chatId, profileId) || fallbackTemplate,
+    bannerOverride: pickUserBanner(chatId, profileId),
+    backgroundOverride: getUserBackground(chatId, profileId),
+    backgroundBlurPct: getUserBackgroundBlur(chatId, profileId),
   };
 }
 
@@ -79,11 +82,12 @@ export async function processRawVideo({
   templateId,
   blurPreset = null,
   assignedTo = '',
+  profileId = getActiveProfileId(assignedTo),
   views = 0,
   offerMode = 'playerok_auto',
 }) {
   const meta = await probeVideo(rawPath);
-  const overrides = resolveUserRenderOverrides(assignedTo, templateId);
+  const overrides = resolveUserRenderOverrides(assignedTo, templateId, profileId);
   const chosenTemplate = templateId || overrides.templateId;
   const minDur = chosenTemplate === 'yt_reaction' ? Math.max(12, CONFIG.minVideoDurationSec) : CONFIG.minVideoDurationSec;
   if (meta.duration < minDur) {
@@ -104,6 +108,7 @@ export async function processRawVideo({
         offerMode === 'none' || ['playerok_midroll', 'playerok_standard'].includes(offerMode)
           ? null
           : overrides.bannerOverride,
+      hookPosition: overrides.hookPosition,
       backgroundOverride: overrides.backgroundOverride,
       backgroundBlurPct: overrides.backgroundBlurPct,
       blurPreset,
@@ -123,9 +128,10 @@ export async function processRawVideo({
     templateId: result.templateId,
     bannerUsed: result.bannerPath ? path.basename(result.bannerPath) : '',
     status: 'pending_mod',
+    profileId,
     assignedTo: String(assignedTo || ''),
     views: Number(views) || 0,
-    renderOptions: { offerMode, blurPreset: result.blurMode, cropRegion: 'auto' },
+    renderOptions: { offerMode, hookPosition: overrides.hookPosition, blurPreset: result.blurMode, cropRegion: 'auto' },
   });
 
   item._blurZonesCount = result.blurZonesCount;
@@ -156,7 +162,7 @@ async function rerenderItemNow(itemId, newTemplateId, blurPreset, cropRegion, of
     offerOverride || saved.offerMode || previousOffer || 'playerok_standard';
   const selectedBlur = blurPreset ?? saved.blurPreset ?? null;
   const selectedCrop = cropRegion ?? saved.cropRegion ?? 'auto';
-  const overrides = resolveUserRenderOverrides(item.assigned_to, targetTemplate);
+  const overrides = resolveUserRenderOverrides(item.assigned_to, targetTemplate, item.profile_id || '');
   const outFileName = `${Date.now()}_item${item.id}_${safeSlug(targetTemplate)}.mp4`;
   const renderedPath = path.join(PATHS.rendered, outFileName);
 
@@ -168,6 +174,7 @@ async function rerenderItemNow(itemId, newTemplateId, blurPreset, cropRegion, of
         offerMode === 'none' || ['playerok_midroll', 'playerok_standard'].includes(offerMode)
           ? null
           : overrides.bannerOverride,
+      hookPosition: overrides.hookPosition,
       backgroundOverride: overrides.backgroundOverride,
       backgroundBlurPct: overrides.backgroundBlurPct,
       blurPreset: selectedBlur,
@@ -181,7 +188,7 @@ async function rerenderItemNow(itemId, newTemplateId, blurPreset, cropRegion, of
     rendered_path: result.outputPath,
     template_id: result.templateId,
     banner_used: result.bannerPath ? path.basename(result.bannerPath) : '',
-    render_options: JSON.stringify({ offerMode, blurPreset: result.blurMode, cropRegion: selectedCrop }),
+    render_options: JSON.stringify({ offerMode, hookPosition: overrides.hookPosition, blurPreset: result.blurMode, cropRegion: selectedCrop }),
     status: 'pending_mod',
     approved_path: '',
   });
@@ -206,11 +213,13 @@ async function rerenderItemNow(itemId, newTemplateId, blurPreset, cropRegion, of
  */
 export async function claimViralVideosForUser({
   chatId,
+  profileId = getActiveProfileId(chatId),
   count = 1,
   onlyTypes = null,
   onlySourceIds = null,
   excludedSourceId = null,
   donorScan = null,
+  replayId = null,
   categoryFilter = null,
   templateOverride = null,
   offerMode = 'playerok_auto',
@@ -218,7 +227,8 @@ export async function claimViralVideosForUser({
   onProgress,
   shouldStop,
 }) {
-  let sources = getSources(true);
+  const paused = pausedDonors(chatId, profileId);
+  let sources = getSources(true).filter(s => s.type !== 'instagram' || !paused.has(s.id));
   if (excludedSourceId) sources = sources.filter(s => s.id !== excludedSourceId);
   // Private local folder (local_pool) is strictly admin-only
   const isAdminUser = CONFIG.adminChatId && String(chatId) === String(CONFIG.adminChatId);
@@ -251,6 +261,17 @@ export async function claimViralVideosForUser({
   }
 
   const fetchSourceEntries = async (source) => {
+    if (replayId) {
+      const old = getItemById(replayId);
+      if (source.type !== 'instagram' || old?.source_id !== source.id ||
+          old.assigned_to !== String(chatId) || (old.profile_id || '') === profileId ||
+          !['approved', 'published'].includes(old.status) || !old.url) return [];
+      return [{
+        source, kind: 'instagram', externalId: old.external_id.replace(/::u-?\d+(?:_\d+)?$/, ''),
+        url: old.url, downloadUrl: old.url, caption: old.caption, views: old.views,
+        originalPath: old.raw_path && fs.existsSync(old.raw_path) ? old.raw_path : null,
+      }];
+    }
     if (source.type === 'telegram') {
       const posts = await fetchTelegramChannelVideos(source.target, 30);
       return posts.map((p) => ({
@@ -301,7 +322,7 @@ export async function claimViralVideosForUser({
         minFresh: Math.max(3, count * 2),
         accept: (e) => !isGarbageCaption(e.caption)
           && !inFlightClaims.has(`${String(chatId || 'global')}::${String(e.externalId)}`)
-          && !hasSeenItem(source.id, e.externalId, e.url, chatId),
+          && !hasSeenItem(source.id, e.externalId, e.url, chatId, profileId),
         onPageError: (err) => errors.push(`[${source.id}] ${err.message}`),
       });
       return entries.map((e) => ({
@@ -387,7 +408,7 @@ export async function claimViralVideosForUser({
     }
     const unseenCount = candidates.filter((c) => {
       const key = `${String(chatId || 'global')}::${String(c.externalId)}`;
-      return !inFlightClaims.has(key) && !hasSeenItem(c.source.id, c.externalId, c.url, chatId) && !isGarbageCaption(c.caption);
+      return !inFlightClaims.has(key) && !hasSeenItem(c.source.id, c.externalId, c.url, chatId, profileId) && !isGarbageCaption(c.caption);
     }).length;
     if (unseenCount >= Math.max(3, count * 2)) break;
   }
@@ -407,8 +428,8 @@ export async function claimViralVideosForUser({
   const freshAll = candidates
     .filter((c) => {
       const key = `${String(chatId || 'global')}::${String(c.externalId)}`;
-      if (inFlightClaims.has(key) || hasSeenItem(c.source.id, c.externalId, c.url, chatId)) return false;
-      if (isGarbageCaption(c.caption)) return false;
+      if (inFlightClaims.has(key) || hasSeenItem(c.source.id, c.externalId, c.url, chatId, profileId)) return false;
+      if (!replayId && isGarbageCaption(c.caption)) return false;
       return true;
     });
 
@@ -424,7 +445,7 @@ export async function claimViralVideosForUser({
     .map((c) => {
       // Prioritize videos nobody in the team has claimed yet, AND apply weighted jitter
       // among top candidates so different accounts never get the exact same #1 -> #2 -> #3 sequence!
-      const alreadyTakenByOther = Boolean(chatId && hasSeenItem(c.source.id, c.externalId, c.url, ''));
+      const alreadyTakenByOther = Boolean(chatId && c.kind !== 'instagram' && hasSeenItem(c.source.id, c.externalId, c.url, ''));
       const base = Math.max(1000, rankScore(c));
       const noveltyMult = alreadyTakenByOther ? 0.35 : 1.0;
       const jitter = 0.72 + Math.random() * 0.56;
@@ -434,13 +455,13 @@ export async function claimViralVideosForUser({
 
   const created = [];
   let aiRejectedCount = 0;
-  const preferredTpl = chatId ? getUserTemplate(chatId) : null;
+  const preferredTpl = chatId ? getUserTemplate(chatId, profileId) : null;
 
   for (const cand of fresh) {
     if (created.length >= count || (shouldStop && shouldStop())) break;
 
     const claimKey = `${String(chatId || 'global')}::${String(cand.externalId)}`;
-    if (inFlightClaims.has(claimKey) || hasSeenItem(cand.source.id, cand.externalId, cand.url, chatId)) {
+    if (inFlightClaims.has(claimKey) || hasSeenItem(cand.source.id, cand.externalId, cand.url, chatId, profileId)) {
       continue;
     }
     inFlightClaims.add(claimKey);
@@ -457,12 +478,12 @@ export async function claimViralVideosForUser({
         );
       }
 
-      const rawPath =
+      const rawPath = cand.originalPath || (
         cand.kind === 'local_folder'
           ? cand.downloadUrl
           : cand.kind === 'telegram'
             ? await downloadTelegramVideo(cand.downloadUrl, `${cand.source.id}_${cand.externalId}`)
-            : await downloadWithYtdlp(cand.downloadUrl, `${cand.source.id}_${cand.externalId}`, cand.kind);
+            : await downloadWithYtdlp(cand.downloadUrl, `${cand.source.id}_${cand.externalId}`, cand.kind));
 
       if (shouldStop && shouldStop()) break;
 
@@ -477,13 +498,14 @@ export async function claimViralVideosForUser({
       const tooLongForMeme =
         (categoryFilter === 'memes' || categoryFilter === 'shock') && dur > CONFIG.maxVideoDurationSec;
       const garbageReason =
-        tooShortForSketch || tooLongForSketch || tooShortForMeme || tooShortForShock || tooLongForMeme
+        replayId || tooShortForSketch || tooLongForSketch || tooShortForMeme || tooShortForShock || tooLongForMeme
           ? null
           : await isSolidScreenGarbage(rawPath, rawMeta);
 
       // Gemini Vision quality censor (rejects unfunny/confusing/trash clips <7/10 BEFORE heavy FFmpeg render!)
       let aiRejectReason = null;
       if (
+        !replayId &&
         !tooShortForSketch &&
         !tooLongForSketch &&
         !tooShortForMeme &&
@@ -539,11 +561,12 @@ export async function claimViralVideosForUser({
           renderedPath: '',
           templateId: preferredTpl || cand.source.template,
           status: 'rejected',
+          profileId,
           assignedTo: String(chatId || ''),
           views: cand.views,
         });
         try {
-          if (cand.kind !== 'local_folder' && fs.existsSync(rawPath)) fs.unlinkSync(rawPath);
+          if (!cand.originalPath && cand.kind !== 'local_folder' && fs.existsSync(rawPath)) fs.unlinkSync(rawPath);
         } catch {
           // ignore
         }
@@ -557,6 +580,7 @@ export async function claimViralVideosForUser({
         caption: cand.caption,
         rawPath,
         templateId: templateOverride || preferredTpl || cand.source.template,
+        profileId,
         assignedTo: chatId,
         views: cand.views,
         offerMode,
@@ -590,6 +614,7 @@ export async function claimViralVideosForUser({
           renderedPath: '',
           templateId: preferredTpl || cand.source.template,
           status: 'rejected',
+          profileId,
           assignedTo: String(chatId || ''),
           views: cand.views,
         });

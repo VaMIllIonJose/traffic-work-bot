@@ -172,6 +172,7 @@ export async function renderVideo({
   templateId,
   bannerOverride = null,
   backgroundOverride = null,
+  hookPosition = 'between',
   backgroundBlurPct = 0,
   blurPreset = null,
   cropRegion = 'auto',
@@ -180,6 +181,12 @@ export async function renderVideo({
   sourceId = '',
 }) {
   const tpl = getTemplate(templateId);
+  const supportsPosition = ['triple_circle', 'triple_square'].includes(tpl.mode);
+  const above = supportsPosition && hookPosition === 'top';
+  if (above) {
+    tpl.topCircle = { ...tpl.topCircle, y: 260 };
+    tpl.bottomCircle = { ...tpl.bottomCircle, diameter: 370, y: 1510 };
+  }
   const meta = await probeVideo(inputPath);
   const outW = tpl.output.width || 1080;
   const outH = tpl.output.height || 1920;
@@ -678,11 +685,9 @@ export async function renderVideo({
   }
 
   let finalVideoLabel = composedLabel;
+  const textFiles = [];
 
-  // Contextual viral CTA text (1-2 centered lines):
-  // - When Playerok standard banner occupies the top zone OR yt_reaction -> place cleanly in the locked band BELOW the circle (above rings)!
-  // - Otherwise (midroll / no top banner) -> place cleanly above the circle (y=190..225).
-  const hasTopPlayerokBanner = playerokDecision && playerokDecision.mode === 'standard';
+  // Profiles choose a position. The hook itself is generated for each clip.
   if (
     tpl.mode === 'triple_circle' ||
     tpl.mode === 'triple_square' ||
@@ -701,7 +706,11 @@ export async function renderVideo({
         fontSize = hookLines.length > 1 ? 50 : 58;
         lineStep = 58;
         baseY = hookLines.length > 1 ? 1344 : 1372;
-      } else if (hasTopPlayerokBanner && (tpl.mode === 'triple_circle' || tpl.mode === 'triple_square')) {
+      } else if (above) {
+        fontSize = hookLines.length > 1 ? 52 : 64;
+        lineStep = 62;
+        baseY = hookLines.length > 1 ? 110 : 166;
+      } else if (supportsPosition) {
         // Locked band between circle bottom (1260) and lowered rings top (1445)
         fontSize = hookLines.length > 1 ? 54 : 62;
         lineStep = 64;
@@ -712,15 +721,23 @@ export async function renderVideo({
         fontSize = hookLines.length > 1 ? 58 : 68;
         lineStep = 70;
       }
+      if (supportsPosition) {
+        const longest = Math.max(...hookLines.map(line => [...line].reduce((width, c) =>
+          width + (/[ШЩЮЖФЫМДW@%]/iu.test(c) ? 1.22 : /[ .,!il]/.test(c) ? 0.4 : 0.88), 0)));
+        fontSize = Math.min(fontSize, Math.floor(outW * 0.87 / longest));
+      }
       const alphaExpr = playerokDecision
         ? `:alpha='if(lt(t\\,0.05)\\,0\\,if(lt(t\\,0.30)\\,(t-0.05)/0.25\\,1))'`
         : '';
       const drawChain = hookLines
         .slice(0, 2)
         .map((line, idx) => {
-          const safeText = line.replace(/[:'\\]/g, '');
+          // Keep arbitrary user text out of the FFmpeg filter expression.
+          const file = `${outputPath}.line${idx}.txt`;
+          textFiles.push({ file, line });
+          const textPath = file.replace(/\\/g, '/').replace(/:/g, '\\:');
           const yPos = baseY + idx * lineStep;
-          return `drawtext=fontfile='${fontPath}':expansion=none:text='${safeText}':fontcolor=#FFE84A:fontsize=${fontSize}:borderw=7:bordercolor=black:shadowx=3:shadowy=4:shadowcolor=black@0.75:x=(w-text_w)/2:y=${yPos}${alphaExpr}`;
+          return `drawtext=fontfile='${fontPath}':expansion=none:textfile='${textPath}':fontcolor=#FFE84A:fontsize=${fontSize}:borderw=7:bordercolor=black:shadowx=3:shadowy=4:shadowcolor=black@0.75:x=(w-text_w)/2:y=${yPos}${alphaExpr}`;
         })
         .join(',');
       // setpts=PTS-STARTPTS guarantees t starts at 0.0 even when bg had -ss 2.0 + -stream_loop -1!
@@ -731,10 +748,11 @@ export async function renderVideo({
 
   if (bannerIdx !== null) {
     const bannerW = makeEven(tpl.banner?.width || 960);
-    const bannerY = Math.round(tpl.banner?.y ?? 1540);
+    const bannerY = above ? '1180+(330-h)/2' : Math.round(tpl.banner?.y ?? 1540);
+    const scaleBanner = above ? `${bannerW}:320:force_original_aspect_ratio=decrease` : `${bannerW}:-1`;
     const shortestFlag = isAnimatedAsset(bannerPath) ? ':shortest=1' : '';
 
-    filters.push(`[${bannerIdx}:v]scale=${bannerW}:-1,setsar=1[bnr]`);
+    filters.push(`[${bannerIdx}:v]scale=${scaleBanner},setsar=1[bnr]`);
     filters.push(`[${finalVideoLabel}][bnr]overlay=x=(W-w)/2:y=${bannerY}${shortestFlag}[vout]`);
     finalVideoLabel = 'vout';
   }
@@ -780,7 +798,12 @@ export async function renderVideo({
     baseRenderPath,
   ];
 
-  await runFfmpeg(args);
+  try {
+    for (const { file, line } of textFiles) fs.writeFileSync(file, line, 'utf8');
+    await runFfmpeg(args);
+  } finally {
+    for (const { file } of textFiles) fs.rmSync(file, { force: true });
+  }
 
   if (playerokDecision) {
     try {
@@ -802,7 +825,8 @@ export async function renderVideo({
           standardPath: playerokDecision.bannerPath,
           outputPath,
           bannerWidth: tpl.playerokStandardWidth ?? 780,
-          bannerY: tpl.playerokStandardY ?? 85,
+          bannerY: above ? 1180 : tpl.playerokStandardY ?? 85,
+          slotHeight: supportsPosition ? (above ? 330 : 340) : null,
           fadeIn: true,
           outW,
           outH,
