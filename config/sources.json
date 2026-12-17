@@ -126,8 +126,8 @@
     "target": "https://www.instagram.com/marme.laugh/reels/",
     "label": "Instagram Мемы: @marme.laugh (46K+ лайков)",
     "template": "triple_circle",
-    "enabled": true,
-    "notes": "Донор кружков из рекомендаций Инсты (RU-мемы)"
+    "enabled": false,
+    "notes": "Старый донор (отключён по умолчанию в пользу 11 новых каналов)"
   },
   {
     "id": "ig_memprikol_krug",
@@ -136,8 +136,8 @@
     "target": "https://www.instagram.com/memprikol.krug/reels/",
     "label": "Instagram Мемы: @memprikol.krug (100K+ просм.)",
     "template": "triple_circle",
-    "enabled": true,
-    "notes": "Донор кружков из рекомендаций Инсты"
+    "enabled": false,
+    "notes": "Старый донор (отключён по умолчанию в пользу 11 новых каналов)"
   },
   {
     "id": "ig_exxelent892",
@@ -146,8 +146,8 @@
     "target": "https://www.instagram.com/exxelent892/reels/",
     "label": "Instagram Мемы: @exxelent892 (80K+ лайков)",
     "template": "triple_circle",
-    "enabled": true,
-    "notes": "Донор кружков из рекомендаций Инсты"
+    "enabled": false,
+    "notes": "Старый донор (отключён по умолчанию в пользу 11 новых каналов)"
   },
   {
     "id": "ig_yapster_blah",
@@ -156,8 +156,8 @@
     "target": "https://www.instagram.com/yapster_blah/reels/",
     "label": "Instagram Мемы: @yapster_blah",
     "template": "triple_circle",
-    "enabled": true,
-    "notes": "Донор кружков из рекомендаций Инсты"
+    "enabled": false,
+    "notes": "Старый донор (отключён по умолчанию в пользу 11 новых каналов)"
   },
   {
     "id": "ig_thienlao196",
@@ -166,8 +166,8 @@
     "target": "https://www.instagram.com/thienlao196/reels/",
     "label": "Instagram Мемы: @thienlao196",
     "template": "triple_circle",
-    "enabled": true,
-    "notes": "Донор мемов через Monid.ai без cookies"
+    "enabled": false,
+    "notes": "Старый донор (отключён по умолчанию в пользу 11 новых каналов)"
   },
   {
     "id": "ig_xyevmem",
@@ -378,5 +378,55 @@
     "template": "triple_circle",
     "enabled": true,
     "notes": "Короткие RU YouTube Shorts фейлы"
+  },
+  {
+    "id": "yt_search_zhiza_memes",
+    "type": "youtube_search",
+    "category": "memes",
+    "target": "жиза смешные моменты угар #shorts",
+    "label": "YouTube Shorts Мемы: «жиза и угар»",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Короткие RU YouTube Shorts жиза-приколы"
+  },
+  {
+    "id": "yt_search_animals_memes",
+    "type": "youtube_search",
+    "category": "memes",
+    "target": "смешные коты и животные приколы #shorts",
+    "label": "YouTube Shorts Мемы: «коты и животные»",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Вирусные животные и коты YouTube Shorts"
+  },
+  {
+    "id": "yt_search_road_memes",
+    "type": "youtube_search",
+    "category": "memes",
+    "target": "приколы на дороге регистратор смешно #shorts",
+    "label": "YouTube Shorts Мемы: «на дороге / регистратор»",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Дорожные приколы и неожиданные моменты YouTube Shorts"
+  },
+  {
+    "id": "yt_search_instant_karma",
+    "type": "youtube_search",
+    "category": "memes",
+    "target": "мгновенная карма нежданчик прикол #shorts",
+    "label": "YouTube Shorts Мемы: «мгновенная карма»",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Неожиданные развязки и карма YouTube Shorts"
+  },
+  {
+    "id": "yt_search_pranks_ru",
+    "type": "youtube_search",
+    "category": "memes",
+    "target": "смешные пранки реакция людей #shorts",
+    "label": "YouTube Shorts Мемы: «пранки и реакции»",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Короткие пранки и живые реакции YouTube Shorts"
   }
 ]

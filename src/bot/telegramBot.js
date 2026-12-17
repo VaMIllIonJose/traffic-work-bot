@@ -146,6 +146,8 @@ function resolveSourceFilter(srcKey) {
       return { onlyTypes: ['tiktok', 'tiktok_search'], categoryFilter: 'memes', label: '😂 Мемы (TikTok)' };
     case 'memes_tg':
       return { onlyTypes: ['telegram'], categoryFilter: 'memes', label: '😂 Мемы (Telegram паблики)' };
+    case 'memes_yt':
+      return { onlyTypes: ['youtube', 'youtube_search'], categoryFilter: 'memes', label: '😂 Мемы (YouTube Shorts)' };
     case 'memes_all':
       return { onlyTypes: null, categoryFilter: 'memes', label: '😂 Мемы (Топ везде)' };
     case 'sketches_tt':
@@ -2011,7 +2013,9 @@ export function createTelegramBot() {
             .text('📸 Instagram доноры', 'wiz:go:memes_ig:triple_circle:playerok_auto')
             .text('🎵 TikTok мемы', 'wiz:go:memes_tt:triple_circle:playerok_auto')
             .row()
+            .text('▶️ YouTube мемы', 'wiz:go:memes_yt:triple_circle:playerok_auto')
             .text('📱 Telegram паблики', 'wiz:go:memes_tg:triple_circle:playerok_auto')
+            .row()
             .text('🔥 Топ мемы везде', 'wiz:go:memes_all:triple_circle:playerok_auto');
           await ctx
             .editMessageText(

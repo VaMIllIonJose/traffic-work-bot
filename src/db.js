@@ -693,6 +693,12 @@ export function getThirtyDayMatrix(startDay = getCycleStartDay(), numDays = 30) 
 }
 
 seedSourcesFromConfig();
+if (getSetting('migration_disable_legacy_ig_v1', '') !== '1') {
+  for (const oldId of ['ig_marme_laugh', 'ig_memprikol_krug', 'ig_exxelent892', 'ig_yapster_blah', 'ig_thienlao196']) {
+    db.prepare('UPDATE sources SET enabled = 0 WHERE id = ?').run(oldId);
+  }
+  setSetting('migration_disable_legacy_ig_v1', '1');
+}
 seedDefaultChannels();
 
 export default db;
