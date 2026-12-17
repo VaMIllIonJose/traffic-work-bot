@@ -75,6 +75,8 @@ export const CONFIG = {
   youtubeCookiesPath: path.resolve(ROOT_DIR, process.env.YOUTUBE_COOKIES_PATH || 'data/cookies/youtube.txt'),
   ytdlpCookiesBrowser: (process.env.YTDLP_COOKIES_BROWSER || '').trim(),
   monidApiKey: (process.env.MONID_API_KEY || '').trim(),
+  // Max uncached requests per Instagram donor per scan. Each page has up to 12 reels.
+  instagramPagesPerScan: Math.min(10, Math.max(1, Number.parseInt(process.env.IG_PAGES_PER_SCAN, 10) || 3)),
   ffmpegBin: (process.env.FFMPEG_PATH || '').trim() || (process.platform === 'linux' && fs.existsSync('/usr/bin/ffmpeg') ? '/usr/bin/ffmpeg' : ffmpegStatic) || 'ffmpeg',
   ffprobeBin: (process.env.FFPROBE_PATH || '').trim() || (process.platform === 'linux' && fs.existsSync('/usr/bin/ffprobe') ? '/usr/bin/ffprobe' : ffprobeStatic?.path) || 'ffprobe',
   get ytdlpBin() {

@@ -3,6 +3,11 @@ import { CONFIG } from '../config.js';
 const MONID_RUN_URL = 'https://api.monid.ai/v1/run';
 const CACHE_TTL_MS = 60 * 60 * 1000; // 60 min cache to preserve free 200/day & per-minute rate limit
 const cache = new Map();
+const pending = new Map();
+
+function keyFor(endpoint, input) {
+  return `${endpoint}::${JSON.stringify(input)}`;
+}
 
 export function isMonidEnabled() {
   return Boolean(CONFIG.monidApiKey);
@@ -13,12 +18,24 @@ async function runMonid(endpoint, input) {
     throw new Error('MONID_API_KEY не задан в .env');
   }
 
-  const cacheKey = `${endpoint}::${JSON.stringify(input)}`;
+  const cacheKey = keyFor(endpoint, input);
   const hit = cache.get(cacheKey);
   if (hit && Date.now() - hit.ts < CACHE_TTL_MS) {
     return hit.data;
   }
 
+  // Multiple members can open the same donor at once. Charge just one request.
+  if (pending.has(cacheKey)) return pending.get(cacheKey);
+  const request = requestMonid(endpoint, input, cacheKey);
+  pending.set(cacheKey, request);
+  try {
+    return await request;
+  } finally {
+    pending.delete(cacheKey);
+  }
+}
+
+async function requestMonid(endpoint, input, cacheKey) {
   const res = await fetch(MONID_RUN_URL, {
     method: 'POST',
     headers: {
@@ -40,7 +57,11 @@ async function runMonid(endpoint, input) {
 
   const json = await res.json();
   const output = json.output || json;
-  cache.set(cacheKey, { ts: Date.now(), data: output });
+  const now = Date.now();
+  for (const [key, entry] of cache) {
+    if (now - entry.ts >= CACHE_TTL_MS) cache.delete(key);
+  }
+  cache.set(cacheKey, { ts: now, data: output });
   return output;
 }
 
@@ -120,15 +141,51 @@ export async function fetchMonidTikTokProfile(handleOrUrl, limit = 15) {
   return normalizeAndSort(output.videos || output.items || output, limit);
 }
 
-export async function fetchMonidInstagramReels(handleOrUrl, limit = 12) {
+export async function fetchMonidInstagramReels(handleOrUrl, limit = 12, {
+  accept = () => true, shouldStop, onPageError, maxNewPages = CONFIG.instagramPagesPerScan,
+  minFresh = limit,
+} = {}) {
   const handle = String(handleOrUrl || '')
     .trim()
     .replace(/^https?:\/\/(www\.)?instagram\.com\//i, '')
     .replace(/^@/, '')
     .replace(/\/.*$/, '');
-  const output = await runMonid('/free/instagram/reels', {
-    handle,
-    limit: Math.min(12, Math.max(3, limit)),
-  });
-  return normalizeAndSort(output.reels || output.videos || output.items || output, limit);
+  if (!handle || limit <= 0) return [];
+  const endpoint = '/free/instagram/reels';
+  const cursors = new Set();
+  const ids = new Set();
+  const urls = new Set();
+  const entries = [];
+  let cursor;
+  let fetched = 0;
+  // Each page costs quota. Cached pages are free to revisit on subsequent scans.
+  do {
+    if (shouldStop?.()) break;
+    const input = { handle, limit: 12, ...(cursor ? { cursor } : {}) };
+    const key = keyFor(endpoint, input);
+    const hit = cache.get(key);
+    if (!hit || Date.now() - hit.ts >= CACHE_TTL_MS) {
+      if (fetched >= maxNewPages) break;
+      fetched++;
+    }
+    let output;
+    try {
+      output = await runMonid(endpoint, input);
+    } catch (err) {
+      if (!entries.length) throw err;
+      onPageError?.(err);
+      break;
+    }
+    const page = output.reels || output.videos || output.items || output;
+    for (const item of normalizeAndSort(page, 12)) {
+      if (ids.has(item.externalId) || urls.has(item.url)) continue;
+      ids.add(item.externalId);
+      urls.add(item.url);
+      if (accept(item)) entries.push(item);
+    }
+    cursor = output.nextCursor;
+    if (typeof cursor !== 'string' || !cursor || cursors.has(cursor)) break;
+    cursors.add(cursor);
+  } while (entries.length < Math.min(minFresh, limit));
+  return entries.sort((a, b) => b.score - a.score).slice(0, limit);
 }

@@ -8,6 +8,9 @@ import { runDiskCleanup } from './utils/diskCleanup.js';
 
 async function main() {
   console.log('=== TRAFFIC WORK — Video Factory (Stage 1) ===');
+  if (CONFIG.monidApiKey) {
+    console.log(`[reels] Instagram pagination enabled: up to ${CONFIG.instagramPagesPerScan} new pages per donor per scan`);
+  }
 
   // Auto-clean old raw/rendered/tmp files (>48h) on startup and every 6 hours (never touches approved/local_pool!)
   runDiskCleanup();

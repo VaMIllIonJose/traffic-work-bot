@@ -290,7 +290,16 @@ export async function claimViralVideosForUser({
       }));
     }
     if (source.type === 'instagram' && isMonidEnabled()) {
-      const entries = await fetchMonidInstagramReels(source.target, 12);
+      // Filter before deciding whether to continue to older reels. Otherwise
+      // a fully consumed first page permanently hides the rest of the profile.
+      const entries = await fetchMonidInstagramReels(source.target, Math.max(12, count * 2), {
+        shouldStop,
+        minFresh: Math.max(3, count * 2),
+        accept: (e) => !isGarbageCaption(e.caption)
+          && !inFlightClaims.has(`${String(chatId || 'global')}::${String(e.externalId)}`)
+          && !hasSeenItem(source.id, e.externalId, e.url, chatId),
+        onPageError: (err) => errors.push(`[${source.id}] ${err.message}`),
+      });
       return entries.map((e) => ({
         source,
         kind: 'instagram',
