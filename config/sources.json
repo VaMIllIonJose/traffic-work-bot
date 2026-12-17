@@ -146,8 +146,8 @@
     "target": "https://www.instagram.com/exxelent892/reels/",
     "label": "Instagram Мемы: @exxelent892 (80K+ лайков)",
     "template": "triple_circle",
-    "enabled": false,
-    "notes": "Старый донор (отключён по умолчанию в пользу 11 новых каналов)"
+    "enabled": true,
+    "notes": "Донор от пользователя (подтверждён в свежей подборке)"
   },
   {
     "id": "ig_yapster_blah",
@@ -156,8 +156,8 @@
     "target": "https://www.instagram.com/yapster_blah/reels/",
     "label": "Instagram Мемы: @yapster_blah",
     "template": "triple_circle",
-    "enabled": false,
-    "notes": "Старый донор (отключён по умолчанию в пользу 11 новых каналов)"
+    "enabled": true,
+    "notes": "Донор от пользователя (подтверждён в свежей подборке)"
   },
   {
     "id": "ig_thienlao196",
@@ -288,6 +288,206 @@
     "template": "triple_circle",
     "enabled": true,
     "notes": "Донор мемов от пользователя (Monid.ai без cookies)"
+  },
+  {
+    "id": "ig_naizkrug2",
+    "type": "instagram",
+    "category": "memes",
+    "target": "https://www.instagram.com/naizkrug2/reels/",
+    "label": "Instagram Мемы: @naizkrug2",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Донор кружков от пользователя (пачка #2)"
+  },
+  {
+    "id": "ig_diki_stas",
+    "type": "instagram",
+    "category": "memes",
+    "target": "https://www.instagram.com/diki.stas/reels/",
+    "label": "Instagram Мемы: @diki.stas",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Донор кружков от пользователя (пачка #2)"
+  },
+  {
+    "id": "ig_hamskrug",
+    "type": "instagram",
+    "category": "memes",
+    "target": "https://www.instagram.com/hamskrug/reels/",
+    "label": "Instagram Мемы: @hamskrug",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Донор кружков от пользователя (пачка #2)"
+  },
+  {
+    "id": "ig_moatdipamir",
+    "type": "instagram",
+    "category": "memes",
+    "target": "https://www.instagram.com/moatdipamir/reels/",
+    "label": "Instagram Мемы: @moatdipamir",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Донор кружков от пользователя (пачка #2)"
+  },
+  {
+    "id": "ig_pososatoo",
+    "type": "instagram",
+    "category": "memes",
+    "target": "https://www.instagram.com/pososatoo/reels/",
+    "label": "Instagram Мемы: @pososatoo",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Донор кружков от пользователя (пачка #2)"
+  },
+  {
+    "id": "ig_awlutchu_official",
+    "type": "instagram",
+    "category": "memes",
+    "target": "https://www.instagram.com/awlutchu.official/reels/",
+    "label": "Instagram Мемы: @awlutchu.official",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Донор кружков от пользователя (пачка #2)"
+  },
+  {
+    "id": "ig_bikspesel",
+    "type": "instagram",
+    "category": "memes",
+    "target": "https://www.instagram.com/bikspesel/reels/",
+    "label": "Instagram Мемы: @bikspesel",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Донор кружков от пользователя (пачка #2)"
+  },
+  {
+    "id": "ig_w4x_anything",
+    "type": "instagram",
+    "category": "memes",
+    "target": "https://www.instagram.com/w4x_anything/reels/",
+    "label": "Instagram Мемы: @w4x_anything",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Донор кружков от пользователя (пачка #2)"
+  },
+  {
+    "id": "ig_mem_sfera",
+    "type": "instagram",
+    "category": "memes",
+    "target": "https://www.instagram.com/mem.sfera/reels/",
+    "label": "Instagram Мемы: @mem.sfera",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Донор кружков от пользователя (пачка #2)"
+  },
+  {
+    "id": "ig_chipatochipsi",
+    "type": "instagram",
+    "category": "memes",
+    "target": "https://www.instagram.com/chipatochipsi/reels/",
+    "label": "Instagram Мемы: @chipatochipsi",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Донор кружков от пользователя (пачка #2)"
+  },
+  {
+    "id": "ig_meme_sich",
+    "type": "instagram",
+    "category": "memes",
+    "target": "https://www.instagram.com/meme_sich/reels/",
+    "label": "Instagram Мемы: @meme_sich",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Донор кружков от пользователя (пачка #2)"
+  },
+  {
+    "id": "ig_memodel0707",
+    "type": "instagram",
+    "category": "memes",
+    "target": "https://www.instagram.com/memodel0707/reels/",
+    "label": "Instagram Мемы: @memodel0707",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Донор кружков от пользователя (пачка #2)"
+  },
+  {
+    "id": "ig_garryton1_1",
+    "type": "instagram",
+    "category": "memes",
+    "target": "https://www.instagram.com/garryton1.1/reels/",
+    "label": "Instagram Мемы: @garryton1.1",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Донор кружков от пользователя (пачка #2)"
+  },
+  {
+    "id": "ig_memovaya",
+    "type": "instagram",
+    "category": "memes",
+    "target": "https://www.instagram.com/memovaya/reels/",
+    "label": "Instagram Мемы: @memovaya",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Донор кружков от пользователя (пачка #2)"
+  },
+  {
+    "id": "ig_swino_man",
+    "type": "instagram",
+    "category": "memes",
+    "target": "https://www.instagram.com/swino_man/reels/",
+    "label": "Instagram Мемы: @swino_man",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Донор кружков от пользователя (пачка #2)"
+  },
+  {
+    "id": "ig_elk_8567807",
+    "type": "instagram",
+    "category": "memes",
+    "target": "https://www.instagram.com/elk.8567807/reels/",
+    "label": "Instagram Мемы: @elk.8567807",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Донор кружков от пользователя (пачка #2)"
+  },
+  {
+    "id": "ig_alligator_9178666",
+    "type": "instagram",
+    "category": "memes",
+    "target": "https://www.instagram.com/alligator.9178666/reels/",
+    "label": "Instagram Мемы: @alligator.9178666",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Донор кружков от пользователя (пачка #2)"
+  },
+  {
+    "id": "ig_dragonvkruge",
+    "type": "instagram",
+    "category": "memes",
+    "target": "https://www.instagram.com/dragonvkruge/reels/",
+    "label": "Instagram Мемы: @dragonvkruge",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Донор кружков от пользователя (пачка #2)"
+  },
+  {
+    "id": "ig_c_r_a_z_y_f_u_n",
+    "type": "instagram",
+    "category": "memes",
+    "target": "https://www.instagram.com/c.r.a.z.y.f.u.n/reels/",
+    "label": "Instagram Мемы: @c.r.a.z.y.f.u.n",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Донор кружков от пользователя (пачка #2)"
+  },
+  {
+    "id": "ig_zahaha_mem",
+    "type": "instagram",
+    "category": "memes",
+    "target": "https://www.instagram.com/zahaha.mem/reels/",
+    "label": "Instagram Мемы: @zahaha.mem",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "Донор кружков от пользователя (пачка #2)"
   },
   {
     "id": "tt_search_prikoly",

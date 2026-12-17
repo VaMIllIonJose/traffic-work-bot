@@ -699,6 +699,12 @@ if (getSetting('migration_disable_legacy_ig_v1', '') !== '1') {
   }
   setSetting('migration_disable_legacy_ig_v1', '1');
 }
+if (getSetting('migration_reenable_ig_batch2_v1', '') !== '1') {
+  for (const id of ['ig_exxelent892', 'ig_yapster_blah']) {
+    db.prepare('UPDATE sources SET enabled = 1 WHERE id = ?').run(id);
+  }
+  setSetting('migration_reenable_ig_batch2_v1', '1');
+}
 seedDefaultChannels();
 
 export default db;
