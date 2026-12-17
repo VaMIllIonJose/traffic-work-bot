@@ -6,6 +6,7 @@ import { CONFIG, PATHS, ROOT_DIR } from '../config.js';
 import { probeVideo } from './probe.js';
 import { detectActiveVideoCrop } from './autoCrop.js';
 import { pickContextualHookLinesAsync } from './hookGenerator.js';
+import { getStandardLayout } from '../offers/bannerLayout.js';
 import { getTemplate, loadTemplatesConfig, pickBanner, resolveBackground, isAnimatedAsset } from './templates.js';
 import {
   PRESET_BLUR_ZONES,
@@ -213,6 +214,12 @@ export async function renderVideo({
   const playerokDecision = usePlayerokOffer
     ? decidePlayerokBanner(duration, offerMode, isCustomOffer ? bannerOverride : null)
     : null;
+
+  const standardLayout = getStandardLayout(tpl.mode, playerokDecision, above);
+  if (standardLayout) {
+    tpl.topCircle = { ...tpl.topCircle, y: standardLayout.circleY };
+    tpl.bottomCircle = { ...tpl.bottomCircle, ...standardLayout.rings };
+  }
 
   let blurZones = [];
   if (Array.isArray(tpl.blurZones) && tpl.blurZones.length) {
@@ -709,12 +716,13 @@ export async function renderVideo({
       } else if (above) {
         fontSize = hookLines.length > 1 ? 52 : 64;
         lineStep = 62;
-        baseY = hookLines.length > 1 ? 110 : 166;
+        baseY = (hookLines.length > 1 ? 110 : 166) - (standardLayout ? 28 : 0);
       } else if (supportsPosition) {
-        // Locked band between circle bottom (1260) and lowered rings top (1445)
         fontSize = hookLines.length > 1 ? 54 : 62;
         lineStep = 64;
-        baseY = hookLines.length > 1 ? 1292 : 1322;
+        const bandTop = tpl.topCircle.y + tpl.topCircle.diameter;
+        const textHeight = fontSize + (hookLines.length - 1) * lineStep;
+        baseY = Math.round((bandTop + tpl.bottomCircle.y - textHeight) / 2);
       } else {
         // Keep below TikTok's top search bar (~y=95..185) and cleanly above the circle (y=340)
         baseY = tpl.mode === 'rounded_card' ? 220 : hookLines.length > 1 ? 190 : 225;
@@ -824,10 +832,12 @@ export async function renderVideo({
           baseVideoPath: baseRenderPath,
           standardPath: playerokDecision.bannerPath,
           outputPath,
-          bannerWidth: tpl.playerokStandardWidth ?? 780,
-          bannerY: above ? 1180 : tpl.playerokStandardY ?? 85,
-          slotHeight: supportsPosition ? (above ? 330 : 340) : null,
-          fadeIn: true,
+          ...(standardLayout?.overlay ?? {
+            bannerWidth: tpl.playerokStandardWidth ?? 780,
+            bannerY: above ? 1180 : tpl.playerokStandardY ?? 85,
+            slotHeight: supportsPosition ? (above ? 330 : 340) : null,
+            fadeIn: true,
+          }),
           outW,
           outH,
           outFps,
