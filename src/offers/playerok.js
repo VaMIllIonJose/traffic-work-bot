@@ -190,8 +190,13 @@ export async function applyPlayerokStandardOverlay({
   let keyFilter = '';
   if (!isImage && ext !== '.mov') {
     const keyColor = chromaColor || (await detectChromaColor(standardPath));
-    // Apply chromakey for Playerok green/purple chroma banners
-    if (isPlayerokSquareVideo || keyColor === '0x00FF00' || chromaColor) {
+    // Detect any green/magenta chromakey background (robust against H.264 0x00FE01 compression drift!)
+    const hexNum = Number.parseInt(String(keyColor).replace(/^0x/i, ''), 16);
+    const kr = (hexNum >> 16) & 0xff;
+    const kg = (hexNum >> 8) & 0xff;
+    const kb = hexNum & 0xff;
+    const isGreenChroma = kg >= 160 && kg > kr + 70 && kg > kb + 70;
+    if (isPlayerokSquareVideo || isGreenChroma || keyColor === '0x00FF00' || chromaColor) {
       keyFilter = `,colorkey=${keyColor}:${chromaSimilarity}:${chromaBlend}`;
     }
   }
