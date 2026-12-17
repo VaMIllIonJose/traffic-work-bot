@@ -143,7 +143,7 @@ export async function fetchMonidTikTokProfile(handleOrUrl, limit = 15) {
 
 export async function fetchMonidInstagramReels(handleOrUrl, limit = 12, {
   accept = () => true, shouldStop, onPageError, maxNewPages = CONFIG.instagramPagesPerScan,
-  minFresh = limit,
+  minFresh = limit, scan,
 } = {}) {
   const handle = String(handleOrUrl || '')
     .trim()
@@ -158,6 +158,7 @@ export async function fetchMonidInstagramReels(handleOrUrl, limit = 12, {
   const entries = [];
   let cursor;
   let fetched = 0;
+  let hasMore = false;
   // Each page costs quota. Cached pages are free to revisit on subsequent scans.
   do {
     if (shouldStop?.()) break;
@@ -184,8 +185,13 @@ export async function fetchMonidInstagramReels(handleOrUrl, limit = 12, {
       if (accept(item)) entries.push(item);
     }
     cursor = output.nextCursor;
-    if (typeof cursor !== 'string' || !cursor || cursors.has(cursor)) break;
+    hasMore = typeof cursor === 'string' && Boolean(cursor) && !cursors.has(cursor);
+    if (!hasMore) break;
     cursors.add(cursor);
   } while (entries.length < Math.min(minFresh, limit));
+  if (scan) {
+    scan.remaining = maxNewPages - fetched;
+    scan.more = hasMore || entries.length > limit;
+  }
   return entries.sort((a, b) => b.score - a.score).slice(0, limit);
 }

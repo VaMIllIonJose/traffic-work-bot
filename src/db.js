@@ -241,11 +241,28 @@ export function deleteSource(id) {
   return res.changes > 0;
 }
 
+// Ignore tracking parameters and Instagram permalink variants when checking a skip.
+function instagramCode(url) {
+  return String(url || '').match(/^https?:\/\/(?:[\w-]+\.)?instagram\.com\/(?:[\w.]+\/)?(?:p|reels?)\/([\w-]+)(?:[/?#]|$)/i)?.[1] || '';
+}
+db.function('instagram_code', { deterministic: true }, instagramCode);
+db.exec('CREATE INDEX IF NOT EXISTS items_by_owner_source ON items(assigned_to, source_id)');
+const seenReel = db.prepare(`
+  SELECT 1 FROM items
+  WHERE assigned_to = ? AND (source_id = ? OR status != 'rejected')
+    AND (external_id IN (?, ?) OR (url != '' AND url = ?) OR instagram_code(url) = ?)
+  LIMIT 1
+`);
+
 export function hasSeenItem(sourceId, externalId, url = '', assignedTo = '') {
   const ext = String(externalId);
   const uid = String(assignedTo || '').trim();
   if (uid) {
     const scopedExt = `${ext}::u${uid}`;
+    const code = instagramCode(url);
+    if (code || getSourceById(sourceId)?.type === 'instagram') {
+      return Boolean(seenReel.get(uid, sourceId, ext, scopedExt, String(url), code || null));
+    }
     const row = url
       ? db
           .prepare(
@@ -256,6 +273,10 @@ export function hasSeenItem(sourceId, externalId, url = '', assignedTo = '') {
           .prepare('SELECT id FROM items WHERE assigned_to = ? AND (external_id = ? OR external_id = ?) LIMIT 1')
           .get(uid, ext, scopedExt);
     return Boolean(row);
+  }
+  if (instagramCode(url)) {
+    return Boolean(db.prepare("SELECT 1 FROM items WHERE status != 'rejected' AND (external_id = ? OR url = ?) LIMIT 1")
+      .get(ext, String(url)));
   }
   const row = url
     ? db

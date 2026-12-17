@@ -4,6 +4,7 @@ import { Bot, InlineKeyboard, InputFile, Keyboard } from 'grammy';
 import { CONFIG, PATHS } from '../config.js';
 import {
   getSources,
+  getSourceById,
   upsertSource,
   toggleSource,
   deleteSource,
@@ -52,6 +53,7 @@ import {
   searchAndIngestYoutubeShorts,
 } from '../sources/collector.js';
 import { approveAndStageForPublish } from '../publisher/interface.js';
+import { pickForDonor, recordDonorDecision } from './instagramDonor.js';
 import {
   analyzeMovieLayout,
   generateMovieStoryCopy,
@@ -735,15 +737,6 @@ export function createTelegramBot() {
     const chatId = String(ctx.chat.id);
     const admin = isAdminChat(chatId);
     if (!(await checkAndNotifyQuotaLimit(ctx))) return;
-    lastPickupParams.set(chatId, {
-      onlyTypes,
-      onlySourceIds,
-      categoryFilter,
-      templateOverride,
-      offerMode,
-      label,
-    });
-
     if (activeRuns.has(chatId)) {
       await ctx.reply('⏳ Для вас уже собирается ролик. Нажмите «⏹ Стоп», если хотите прервать.', {
         reply_markup: buildMainMenuKeyboard(admin),
@@ -751,17 +744,17 @@ export function createTelegramBot() {
       return;
     }
 
-    const state = { stop: false };
+    lastPickupParams.set(chatId, { onlyTypes, onlySourceIds, categoryFilter, templateOverride, offerMode, label });
+    const state = { stop: false, deliveredId: null, next: null };
     activeRuns.set(chatId, state);
-
-    const statusMsg = await ctx.reply(
-      `🔥 Ищу ${count === 1 ? 'самый популярный уникальный ролик' : `топ-${count} уникальных роликов`} (${label})...`,
-      { reply_markup: buildMainMenuKeyboard(admin) }
-    );
 
     let sentCount = 0;
     try {
-      const res = await claimViralVideosForUser({
+      const statusMsg = await ctx.reply(
+        `🔥 Ищу ${count === 1 ? 'самый популярный уникальный ролик' : `топ-${count} уникальных роликов`} (${label})...`,
+        { reply_markup: buildMainMenuKeyboard(admin) }
+      );
+      const res = await pickForDonor({
         chatId,
         count,
         onlyTypes,
@@ -776,14 +769,19 @@ export function createTelegramBot() {
             .catch(() => {});
         },
         onItemReady: async (item) => {
+          state.deliveredId = item.id;
           await sendItemForModeration(ctx.chat.id, item);
           consumeUserVideoQuota(chatId, CONFIG.adminChatId, 1);
           await notifyAdminIfQuotaReachedNow(chatId);
           sentCount += 1;
         },
-      });
+      }, claimViralVideosForUser);
 
-      if (res.created.length === 0) {
+      if (res.stopped && !sentCount) {
+        await ctx.reply('⏹ Подбор остановлен.');
+      } else if (!res.created.length && res.errors.length && onlyTypes?.length === 1 && onlyTypes[0] === 'instagram') {
+        await ctx.reply('Не удалось загрузить Reels. Попробуй позже. Пропуски за ошибки не учитываются.');
+      } else if (res.created.length === 0) {
         await ctx.reply(
           '😕 Свежих невыданных роликов в выбранных источниках сейчас нет.\nПопробуйте другой раздел (YouTube / Telegram) или киньте ссылку/видео напрямую.',
           { reply_markup: buildMainMenuKeyboard(admin) }
@@ -809,7 +807,18 @@ export function createTelegramBot() {
       });
     } finally {
       activeRuns.delete(chatId);
+      if (!state.stop && state.next) state.next();
     }
+  }
+
+  // A tap can arrive while the previous run is still updating its progress message.
+  function continuePickup(ctx, options) {
+    const start = () => runViralPickup(ctx, options).catch(err => {
+      console.error('[bot] Auto-next failed:', err.message);
+    });
+    const run = activeRuns.get(String(ctx.chat.id));
+    if (run) run.next = start;
+    else start();
   }
 
   async function showMainMenu(ctx) {
@@ -2729,15 +2738,28 @@ export function createTelegramBot() {
       return;
     }
 
+    if (item.assigned_to && String(item.assigned_to) !== chatId &&
+        (!isAdminChat(chatId) || getSourceById(item.source_id)?.type === 'instagram')) {
+      await ctx.answerCallbackQuery({ text: 'Это ролик другого участника', show_alert: true });
+      return;
+    }
+    if (item.status === 'rejected' || (['approve', 'reject'].includes(action) && item.status !== 'pending_mod')) {
+      await ctx.answerCallbackQuery({ text: 'Решение по этому ролику уже принято.' });
+      return;
+    }
+    if (['approve', 'reject'].includes(action)) {
+      const run = activeRuns.get(chatId);
+      if (run && run.deliveredId !== item.id) {
+        await ctx.answerCallbackQuery({ text: 'Подожди завершения текущего подбора или нажми «Стоп».' });
+        return;
+      }
+    }
+
     if (action === 'offer') {
       const offerMode = parts[3];
       const savedOptions = JSON.parse(item.render_options || '{}');
       if (!['playerok_midroll', 'playerok_standard'].includes(offerMode) || ['none', 'youtube_banner'].includes(savedOptions.offerMode)) {
         await ctx.answerCallbackQuery({ text: 'Выберите режим рекламы через интервью', show_alert: true });
-        return;
-      }
-      if (item.assigned_to && String(item.assigned_to) !== chatId && !isAdminChat(chatId)) {
-        await ctx.answerCallbackQuery({ text: 'Это ролик другого участника', show_alert: true });
         return;
       }
       const label = offerMode === 'playerok_midroll' ? 'мидролл' : 'баннер на всё видео';
@@ -2756,14 +2778,17 @@ export function createTelegramBot() {
     if (action === 'approve') {
       try {
         const approved = await approveAndStageForPublish(item);
-        await ctx.answerCallbackQuery({ text: '✅ Одобрено и сохранено в data/approved!' });
+        const donor = recordDonorDecision(chatId, approved, action);
+        await ctx.answerCallbackQuery({ text: '✅ Одобрено и сохранено в data/approved!' }).catch(() => {});
         await ctx.editMessageCaption({
           caption: buildItemCaption(
             approved,
-            `✅ <b>ОДОБРЕНО</b> → <code>${escapeHtml(path.basename(approved.approved_path))}</code>`
+            `✅ <b>ОДОБРЕНО</b> → <code>${escapeHtml(path.basename(approved.approved_path))}</code>` +
+              (donor ? `\n${donor.message}` : '')
           ),
           parse_mode: 'HTML',
-        });
+        }).catch(() => {});
+        if (donor) continuePickup(ctx, donor.options);
       } catch (err) {
         await ctx.answerCallbackQuery({ text: `Ошибка: ${err.message}`, show_alert: true });
       }
@@ -2779,12 +2804,13 @@ export function createTelegramBot() {
         }
       }
       const rejected = updateItem(item.id, { status: 'rejected' });
+      const donor = recordDonorDecision(chatId, rejected, action);
       await ctx
         .answerCallbackQuery({ text: '🗑 Пропущено — сразу готовлю новый ролик!' })
         .catch(() => {});
       await ctx
         .editMessageCaption({
-          caption: buildItemCaption(rejected, '🗑 <b>ПРОПУЩЕНО</b> → сразу готовлю замену...'),
+          caption: buildItemCaption(rejected, '🗑 <b>ПРОПУЩЕНО</b>\n' + (donor?.message || 'Готовлю замену…')),
           parse_mode: 'HTML',
         })
         .catch(() => {});
@@ -2803,9 +2829,7 @@ export function createTelegramBot() {
             offerMode: fallbackOffer,
             label: 'все RU-источники',
           };
-      runViralPickup(ctx, nextOpts).catch((err) => {
-        console.error('[bot] Auto-next after reject failed:', err.message);
-      });
+      continuePickup(ctx, donor?.options || nextOpts);
       return;
     }
 

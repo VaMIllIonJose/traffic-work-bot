@@ -209,6 +209,8 @@ export async function claimViralVideosForUser({
   count = 1,
   onlyTypes = null,
   onlySourceIds = null,
+  excludedSourceId = null,
+  donorScan = null,
   categoryFilter = null,
   templateOverride = null,
   offerMode = 'playerok_auto',
@@ -217,6 +219,7 @@ export async function claimViralVideosForUser({
   shouldStop,
 }) {
   let sources = getSources(true);
+  if (excludedSourceId) sources = sources.filter(s => s.id !== excludedSourceId);
   // Private local folder (local_pool) is strictly admin-only
   const isAdminUser = CONFIG.adminChatId && String(chatId) === String(CONFIG.adminChatId);
   if (!isAdminUser) {
@@ -293,6 +296,7 @@ export async function claimViralVideosForUser({
       // Filter before deciding whether to continue to older reels. Otherwise
       // a fully consumed first page permanently hides the rest of the profile.
       const entries = await fetchMonidInstagramReels(source.target, Math.max(12, count * 2), {
+        scan: donorScan, maxNewPages: donorScan?.remaining,
         shouldStop,
         minFresh: Math.max(3, count * 2),
         accept: (e) => !isGarbageCaption(e.caption)
@@ -388,8 +392,7 @@ export async function claimViralVideosForUser({
     if (unseenCount >= Math.max(3, count * 2)) break;
   }
 
-  // Filter strictly to videos NEVER claimed by any user across ANY source,
-  // and rank by REAL engagement (comments + shares + likes + views), NOT raw clickbait views alone!
+  // Exclude previously seen items for this user, then rank by engagement.
   const rankScore = (c) => {
     const isDirectChannel = ['youtube', 'instagram', 'tiktok'].includes(c.source.type);
     if (isDirectChannel && (!c.views || c.views === 0) && (!c.likes || c.likes === 0)) return 2_000_000;
@@ -412,7 +415,10 @@ export async function claimViralVideosForUser({
   // Viral threshold: for Instagram/TikTok, strictly prefer 500K+ viral hits whenever available!
   const viral500k = freshAll.filter((c) => Number(c.views || 0) >= 500_000);
   const viral150k = freshAll.filter((c) => Number(c.views || 0) >= 150_000);
-  const pool = viral500k.length >= count ? viral500k : viral150k.length >= count ? viral150k : freshAll;
+  // For a pinned donor, keep lower-view candidates available if the top ones fail QA.
+  const pool = onlySourceIds?.length === 1 && onlyTypes?.[0] === 'instagram'
+    ? freshAll
+    : viral500k.length >= count ? viral500k : viral150k.length >= count ? viral150k : freshAll;
 
   const fresh = pool
     .map((c) => {
