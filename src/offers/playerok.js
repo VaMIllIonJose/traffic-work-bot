@@ -25,11 +25,22 @@ function listFiles(dir) {
     .map((f) => path.join(dir, f));
 }
 
+const PREFER_NEWYEAR_BANNER = String(process.env.PLAYEROK_BANNER_THEME || 'newyear').toLowerCase() !== 'all';
+
 function pickRotating(files, settingKey) {
   if (!files.length) return null;
   const idx = Number.parseInt(getSetting(settingKey, '0'), 10) || 0;
   setSetting(settingKey, String((idx + 1) % files.length));
   return files[idx % files.length];
+}
+
+function pickBanner(files, settingKey) {
+  if (!files.length) return null;
+  if (PREFER_NEWYEAR_BANNER) {
+    const ny = files.filter((f) => /newyear/i.test(path.basename(f)));
+    if (ny.length > 0) return pickRotating(ny, `${settingKey}_ny`);
+  }
+  return pickRotating(files, settingKey);
 }
 
 /**
@@ -81,7 +92,7 @@ export function decidePlayerokBanner(videoDurationSec, offerMode = 'playerok_aut
   }
 
   if (offerMode !== 'playerok_standard' && (dur >= 12 || offerMode === 'playerok_midroll') && midrollFiles.length > 0) {
-    const file = pickRotating(midrollFiles, 'playerok_midroll_idx');
+    const file = pickBanner(midrollFiles, 'playerok_midroll_idx');
     let insertAt;
     let ruleNote;
     if (dur < 20) {
@@ -103,7 +114,7 @@ export function decidePlayerokBanner(videoDurationSec, offerMode = 'playerok_aut
   }
 
   if (standardFiles.length > 0) {
-    const file = pickRotating(standardFiles, 'playerok_standard_idx');
+    const file = pickBanner(standardFiles, 'playerok_standard_idx');
     return {
       offer: 'playerok',
       mode: 'standard',
