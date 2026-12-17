@@ -372,6 +372,10 @@ export async function renderVideo({
     ? await detectActiveVideoCrop(inputPath, meta, cropRegion)
     : null;
 
+  if (precomputedSmartCrop?.rejectUnremovableBanner) {
+    throw new Error(`SKIP_BAD_DONOR: ${precomputedSmartCrop.reason || 'чужой баннер перекрывает кадр'}`);
+  }
+
   if (precomputedSmartCrop?.circleDetected && blurZones.length > 0) {
     const cx = precomputedSmartCrop.circleCenterX;
     const cy = precomputedSmartCrop.circleCenterY;

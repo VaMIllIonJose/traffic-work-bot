@@ -326,3 +326,63 @@ export async function evaluateViralQualityWithVision(videoPath, meta, minScore =
     }
   }
 }
+
+/**
+ * Post-render Gemini Vision QA Gate:
+ * Checks 1 frame from the FINAL rendered video for fatal visual defects BEFORE sending to Telegram:
+ * - Duplicate/double Playerok banner (donor's banner leaked inside our circle/square!)
+ * - Giant blurry blob covering center/face of the video
+ * - Visible donor rounded-rectangle border / donor background inside our circle
+ */
+export async function verifyRenderedVideoWithVision(renderedPath, duration = 10) {
+  if (!isAiRouterEnabled() || !renderedPath || !fs.existsSync(renderedPath)) return { ok: true };
+  const tmpDir = path.join(PATHS.data, 'tmp');
+  fs.mkdirSync(tmpDir, { recursive: true });
+  const framePath = path.join(tmpDir, `ai_qa_${Date.now()}.jpg`);
+  try {
+    const ts = Math.max(1.2, Math.min((Number(duration) || 10) * 0.4, (Number(duration) || 10) - 1.0));
+    await execFileAsync(
+      CONFIG.ffmpegBin,
+      [
+        '-y', '-loglevel', 'error',
+        '-ss', ts.toFixed(2),
+        '-i', renderedPath,
+        '-frames:v', '1',
+        '-vf', 'scale=360:-2',
+        '-q:v', '5',
+        framePath,
+      ],
+      { timeout: 8_000 }
+    );
+    if (!fs.existsSync(framePath)) return { ok: true };
+
+    const prompt =
+      'You are a strict QA inspector for a vertical meme video. Look at the circular/square video window in the middle of this frame (ignore the ONE valid Playerok banner at the very top above the circle and ignore the yellow text + rings below the circle).\n' +
+      'Check ONLY for these 3 FATAL DEFECTS inside the circular/square video window:\n' +
+      '1) DOUBLE BANNER: Is there a SECOND/duplicate Playerok or ad banner visible INSIDE the circle/square?\n' +
+      '2) GIANT BLUR BLOB: Is a huge blurry smudge covering a big part (>20%) of the video or face inside the circle?\n' +
+      '3) DONOR INNER FRAME: Is there a visible smaller rounded rectangle / donor background leaking inside our circle?\n' +
+      'Reply ONLY with JSON: {"ok":true} if clean, or {"ok":false,"defect":"short Russian reason"} if any fatal defect exists.';
+
+    const aiRes = await generateAiText({
+      prompt,
+      imagePaths: [framePath],
+      timeoutMs: 9_000,
+      requireVision: true,
+    });
+    if (!aiRes?.text) return { ok: true };
+    const match = aiRes.text.match(/\{[\s\S]*?\}/);
+    if (!match) return { ok: true };
+    const parsed = JSON.parse(match[0]);
+    if (parsed?.ok === false) {
+      return { ok: false, defect: String(parsed.defect || 'дефект кадра').slice(0, 90) };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: true };
+  } finally {
+    try {
+      if (fs.existsSync(framePath)) fs.unlinkSync(framePath);
+    } catch {}
+  }
+}

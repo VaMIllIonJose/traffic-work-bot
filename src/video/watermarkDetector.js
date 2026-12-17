@@ -165,10 +165,10 @@ function makeBoxFromWord(w, scaleX, scaleY, targetW, targetH, extraPadX = 0, tim
   const rw = Math.max(16, rx1 - rx0);
   const rh = Math.max(16, ry1 - ry0);
 
-  // Expand generously horizontally (covers full @HANDLE even if split) and upward (covers ENTIRE IG/TG icon right above)
-  const padX = Math.max(54, rw * 0.45, extraPadX);
-  const padTop = Math.max(128, rh * 4.0);
-  const padBottom = Math.max(24, rh * 0.7);
+  // Compact, surgical padding around the actual @handle/URL (NEVER giant half-screen blur blobs!)
+  const padX = Math.min(48, Math.max(18, rw * 0.25, Math.min(48, extraPadX)));
+  const padTop = Math.min(42, Math.max(12, rh * 0.85));
+  const padBottom = Math.min(24, Math.max(10, rh * 0.45));
 
   const x = Math.max(0, Math.round(rx0 - padX));
   const y = Math.max(0, Math.round(ry0 - padTop));
@@ -176,7 +176,8 @@ function makeBoxFromWord(w, scaleX, scaleY, targetW, targetH, extraPadX = 0, tim
   const y2 = Math.min(targetH, Math.round(ry1 + padBottom));
   const bw = makeEven(Math.max(24, x2 - x));
   const bh = makeEven(Math.max(24, y2 - y));
-  if (bw * bh > targetW * targetH * 0.28) return null;
+  // Hard cap: a single watermark blur patch must NEVER exceed 6% of the frame (prevents giant blurry blobs!)
+  if (bw * bh > targetW * targetH * 0.06 || bh > targetH * 0.14) return null;
 
   return {
     x: Math.min(x, Math.max(0, targetW - bw)),
@@ -221,17 +222,9 @@ async function scanImageForWatermarks(imagePath, targetW, targetH, sampleW, samp
 
     if (conf < 35) continue;
 
-    // Stationary Latin handle candidate (must contain >=4 real ASCII letters to ignore Russian captions / numbers like "2/67")
-    const asciiLetters = (text.match(/[a-z]/gi) || []).length;
-    if (conf >= 55 && text.length >= 5 && asciiLetters >= 4 && /^[a-z0-9._-]+$/i.test(text) && w.bbox) {
-      latinCandidates.push({
-        word: w,
-        text: text.toLowerCase(),
-        cx: ((w.bbox.x0 + w.bbox.x1) / 2) * scaleX,
-        cy: ((w.bbox.y0 + w.bbox.y1) / 2) * scaleY,
-        timeRange,
-      });
-    }
+    // Disabled stationary plain-Latin heuristic because Tesseract 'eng' frequently misreads
+    // Russian white subtitle bars (e.g. "Когда тебе 40+") as Latin and blurs clean Russian captions!
+    // Explicit @handles, underscore handles (user_name), and URLs are already caught above by isWatermarkToken().
   }
 
   return { explicitBoxes, latinCandidates };

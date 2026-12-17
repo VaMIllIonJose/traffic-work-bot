@@ -10,7 +10,7 @@ import {
 } from '../db.js';
 import { probeVideo } from '../video/probe.js';
 import { isSolidScreenGarbage } from '../video/autoCrop.js';
-import { evaluateViralQualityWithVision } from '../ai/aiRouter.js';
+import { evaluateViralQualityWithVision, verifyRenderedVideoWithVision } from '../ai/aiRouter.js';
 import { renderVideo } from '../video/renderer.js';
 import { getUserBackground, getUserBackgroundBlur, getUserTemplate, pickUserBanner } from '../userStyles.js';
 import { cleanCaption } from './captionCleaner.js';
@@ -547,10 +547,40 @@ export async function claimViralVideosForUser({
         offerMode,
       });
 
+      // Post-render QA Gate: never send a video with duplicate Playerok banner, giant blur blob, or leaked donor frame!
+      if (cand.kind !== 'local_folder' && aiRejectedCount < 5 && item?.rendered_path) {
+        const qa = await verifyRenderedVideoWithVision(item.rendered_path, dur);
+        if (!qa.ok) {
+          aiRejectedCount++;
+          console.log(`[aiQA] Забракован готовый рендер #${item.id} (${qa.defect}) — беру следующий ролик!`);
+          updateItem(item.id, { status: 'rejected', error_message: `QA: ${qa.defect}` });
+          try {
+            if (fs.existsSync(item.rendered_path)) fs.unlinkSync(item.rendered_path);
+          } catch {}
+          continue;
+        }
+      }
+
       created.push(item);
       if (onItemReady) await onItemReady(item);
     } catch (err) {
-      errors.push(`[${cand.source.id}/${cand.externalId}] ${err.message}`);
+      if (String(err?.message || '').includes('SKIP_BAD_DONOR')) {
+        console.log(`[collector] Пропущен невырезаемый донор-баннер: ${cand.source.id}/${cand.externalId}`);
+        createItem({
+          sourceId: cand.source.id,
+          externalId: cand.externalId,
+          url: cand.url,
+          caption: cand.caption,
+          rawPath: '',
+          renderedPath: '',
+          templateId: preferredTpl || cand.source.template,
+          status: 'rejected',
+          assignedTo: String(chatId || ''),
+          views: cand.views,
+        });
+      } else {
+        errors.push(`[${cand.source.id}/${cand.externalId}] ${err.message}`);
+      }
     } finally {
       inFlightClaims.delete(claimKey);
     }

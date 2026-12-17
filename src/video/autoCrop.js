@@ -401,9 +401,9 @@ export async function detectActiveVideoCrop(videoPath, meta, cropRegion = 'auto'
   const scaleX = meta.width / sampleW;
   const scaleY = meta.height / sampleH;
 
-async function detectDonorCircleWithVision(videoPath, meta) {
+async function detectDonorContentBoxWithVision(videoPath, meta) {
   if (!isAiRouterEnabled()) return null;
-  if (!meta?.width || !meta?.height || meta.height <= meta.width * 1.15) return null;
+  if (!meta?.width || !meta?.height) return null;
   const tmpDir = path.join(PATHS.data, 'tmp');
   fs.mkdirSync(tmpDir, { recursive: true });
   const framePath = path.join(tmpDir, `vision_crop_${Date.now()}.jpg`);
@@ -425,56 +425,71 @@ async function detectDonorCircleWithVision(videoPath, meta) {
     if (!fs.existsSync(framePath)) return null;
 
     const prompt =
-      'Inspect this vertical 9:16 video frame carefully. ' +
-      'Does it contain an inner video inside a circular mask (even with soft/blurred edges) or rounded square placed over a separate background (often with an ad/Playerok banner above it)? ' +
-      'If YES, reply ONLY with JSON: {"circle":true,"cx":0.50,"cy":0.58,"r":0.42} where cx is center X (0..1 of image width), cy is center Y (0..1 of image height), and r is radius as fraction of image WIDTH (0.28..0.50), strictly INSIDE the clean video excluding any ad banner or blurred outer edge. ' +
-      'If it is a normal full-screen video without an inner circle/frame over a background, reply ONLY with: {"circle":false}';
+      'Analyze this vertical video frame carefully. We want to crop ONLY the clean inner meme video, ' +
+      'completely EXCLUDING any donor background (like sunset/minecraft/trees/black bars), any donor ad banners (like blue/yellow Playerok, "ПОДПИСКИ И СЕРВИСЫ", "ИГРЫ И ДОНАТ"), ' +
+      'any rounded-rectangle/circle outer borders, and any large top white emoji/caption bars.\n' +
+      'Return ONLY valid JSON in one of these 3 formats:\n' +
+      '1) If the video is inside a CIRCLE or ROUNDED BOX or LETTERBOX over a separate background, or has an ad banner / big white caption+emoji strip at top/bottom:\n' +
+      '   {"mode":"box","x1":0.08,"y1":0.32,"x2":0.92,"y2":0.76}\n' +
+      '   where x1,y1,x2,y2 are normalized 0..1 coordinates STRICTLY INSIDE the clean video content (zero donor banner pixels, zero donor background corners, zero white emoji bars!).\n' +
+      '2) If a donor ad banner (Playerok / logo) sits RIGHT IN THE MIDDLE of the action and cannot be cropped out while keeping at least 35% of the frame:\n' +
+      '   {"mode":"reject","reason":"banner covers center"}\n' +
+      '3) If the ENTIRE frame is already clean full-screen video with NO donor background, NO ad banner, NO inner frame/circle, and NO big white emoji strip:\n' +
+      '   {"mode":"full"}';
 
-    const aiRes = await generateAiText({ prompt, imagePaths: [framePath], timeoutMs: 9_000, requireVision: true });
+    const aiRes = await generateAiText({ prompt, imagePaths: [framePath], timeoutMs: 10_000, requireVision: true });
     if (!aiRes?.text) return null;
     const match = aiRes.text.match(/\{[\s\S]*?\}/);
     if (!match) return null;
     const parsed = JSON.parse(match[0]);
-    if (!parsed?.circle) return null;
 
-    const cxNorm = Number(parsed.cx);
-    const cyNorm = Number(parsed.cy);
-    const rNorm = Number(parsed.r);
+    if (parsed?.mode === 'reject') {
+      return {
+        rejectUnremovableBanner: true,
+        reason: String(parsed.reason || 'чужой баннер перекрывает видео'),
+      };
+    }
+    if (parsed?.mode !== 'box') return null;
+
+    const x1 = Number(parsed.x1);
+    const y1 = Number(parsed.y1);
+    const x2 = Number(parsed.x2);
+    const y2 = Number(parsed.y2);
     if (
-      !Number.isFinite(cxNorm) ||
-      !Number.isFinite(cyNorm) ||
-      !Number.isFinite(rNorm) ||
-      cxNorm < 0.32 ||
-      cxNorm > 0.68 ||
-      cyNorm < 0.22 ||
-      cyNorm > 0.80 ||
-      rNorm < 0.25 ||
-      rNorm > 0.52
+      ![x1, y1, x2, y2].every(Number.isFinite) ||
+      x1 < 0 || x2 > 1 || y1 < 0 || y2 > 1 ||
+      x2 - x1 < 0.32 || y2 - y1 < 0.22
     ) {
       return null;
     }
 
-    const cxPx = cxNorm * meta.width;
-    const cyPx = cyNorm * meta.height;
-    const rInset = rNorm * meta.width * 0.95;
-    const maxConcentricR = Math.min(cxPx, meta.width - cxPx, cyPx, meta.height - cyPx, rInset);
-    const side = makeEven(Math.min(meta.width, meta.height, Math.max(meta.width * 0.45, maxConcentricR * 2)));
-    const cropX = makeEvenCoord(Math.max(0, Math.min(meta.width - side, Math.round(cxPx - side / 2))));
-    const cropY = makeEvenCoord(Math.max(0, Math.min(meta.height - side, Math.round(cyPx - side / 2))));
+    // Apply 3% inward safety margin so donor rounded corners / banner edges NEVER bleed in!
+    const bwNorm = x2 - x1;
+    const bhNorm = y2 - y1;
+    const safeX1 = Math.min(0.95, Math.max(0, x1 + bwNorm * 0.03));
+    const safeX2 = Math.max(safeX1 + 0.25, Math.min(1, x2 - bwNorm * 0.03));
+    const safeY1 = Math.min(0.95, Math.max(0, y1 + bhNorm * 0.03));
+    const safeY2 = Math.max(safeY1 + 0.20, Math.min(1, y2 - bhNorm * 0.03));
+
+    const cropX = makeEvenCoord(Math.round(safeX1 * meta.width));
+    const cropY = makeEvenCoord(Math.round(safeY1 * meta.height));
+    const cropW = makeEven(Math.min(meta.width - cropX, Math.round((safeX2 - safeX1) * meta.width)));
+    const cropH = makeEven(Math.min(meta.height - cropY, Math.round((safeY2 - safeY1) * meta.height)));
+    if (cropW < 120 || cropH < 120) return null;
 
     console.log(
-      `[autoCrop] Gemini Vision обнаружил кружок донора (cx=${Math.round(cxPx)}, cy=${Math.round(cyPx)}, r=${Math.round(side / 2)}px, provider=${aiRes.provider}) — выравниваю 1:1 строго по центру!`
+      `[autoCrop] Gemini Vision вырезал чистый контент-бокс (${cropW}x${cropH} @ ${cropX},${cropY}, provider=${aiRes.provider}) — без чужих рамок и баннеров!`
     );
     return {
       cropX,
       cropY,
-      cropW: side,
-      cropH: side,
+      cropW,
+      cropH,
       splitDetected: false,
       circleDetected: true,
-      circleCenterX: Math.round(cxPx),
-      circleCenterY: Math.round(cyPx),
-      circleRadius: Math.round(side / 2),
+      circleCenterX: Math.round(cropX + cropW / 2),
+      circleCenterY: Math.round(cropY + cropH / 2),
+      circleRadius: Math.round(Math.min(cropW, cropH) / 2),
     };
   } catch {
     return null;
@@ -523,10 +538,11 @@ async function detectDonorCircleWithVision(videoPath, meta) {
       };
     }
 
-    // Step 0.5: If RGB detector missed a soft/feathered donor circle (like @vovan_tv), ask Gemini Vision!
-    const visionCircle = await detectDonorCircleWithVision(videoPath, meta);
-    if (visionCircle) {
-      return visionCircle;
+    // Step 0.5: If RGB detector missed a soft circle OR donor is in a rounded box / has top banner / emoji strip,
+    // ask Gemini Vision for the exact clean inner content box!
+    const visionBox = await detectDonorContentBoxWithVision(videoPath, meta);
+    if (visionBox) {
+      return visionBox;
     }
   }
 
