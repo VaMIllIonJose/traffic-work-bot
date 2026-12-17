@@ -705,6 +705,12 @@ if (getSetting('migration_reenable_ig_batch2_v1', '') !== '1') {
   }
   setSetting('migration_reenable_ig_batch2_v1', '1');
 }
+if (getSetting('migration_reenable_all_ig_v1', '') !== '1') {
+  for (const id of ['ig_marme_laugh', 'ig_memprikol_krug', 'ig_thienlao196']) {
+    db.prepare('UPDATE sources SET enabled = 1 WHERE id = ?').run(id);
+  }
+  setSetting('migration_reenable_all_ig_v1', '1');
+}
 seedDefaultChannels();
 
 export default db;

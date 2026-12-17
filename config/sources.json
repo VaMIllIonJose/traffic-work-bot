@@ -126,8 +126,8 @@
     "target": "https://www.instagram.com/marme.laugh/reels/",
     "label": "Instagram Мемы: @marme.laugh (46K+ лайков)",
     "template": "triple_circle",
-    "enabled": false,
-    "notes": "Старый донор (отключён по умолчанию в пользу 11 новых каналов)"
+    "enabled": true,
+    "notes": "Instagram донор кружков"
   },
   {
     "id": "ig_memprikol_krug",
@@ -136,8 +136,8 @@
     "target": "https://www.instagram.com/memprikol.krug/reels/",
     "label": "Instagram Мемы: @memprikol.krug (100K+ просм.)",
     "template": "triple_circle",
-    "enabled": false,
-    "notes": "Старый донор (отключён по умолчанию в пользу 11 новых каналов)"
+    "enabled": true,
+    "notes": "Instagram донор кружков"
   },
   {
     "id": "ig_exxelent892",
@@ -166,8 +166,8 @@
     "target": "https://www.instagram.com/thienlao196/reels/",
     "label": "Instagram Мемы: @thienlao196",
     "template": "triple_circle",
-    "enabled": false,
-    "notes": "Старый донор (отключён по умолчанию в пользу 11 новых каналов)"
+    "enabled": true,
+    "notes": "Instagram донор кружков"
   },
   {
     "id": "ig_xyevmem",
