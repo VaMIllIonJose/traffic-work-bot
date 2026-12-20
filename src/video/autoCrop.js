@@ -376,7 +376,20 @@ function detectDonorCircleRgb(rgbFrames, sampleW, sampleH) {
  *
  * Returns { cropX, cropY, cropW, cropH, splitDetected, circleDetected, circleCenterX, circleCenterY, circleRadius }
  */
+import { promoDepth, trimTop } from './donorRepair.js';
 export async function detectActiveVideoCrop(videoPath, meta, cropRegion = 'auto') {
+  const manual = /^trim(0|12|24|32|40)$/.exec(cropRegion);
+  let samples;
+  const box = await detectBaseCrop(videoPath, meta, manual ? 'auto' : cropRegion,
+    (frames,w,h) => { samples = [frames,w,h]; });
+  if (box?.rejectUnremovableBanner || (!manual && cropRegion !== 'auto')) return box;
+  const base = box || {cropX:0,cropY:0,cropW:meta.width,cropH:meta.height};
+  const depth = manual ? Number(manual[1])/100 :
+    samples ? promoDepth(...samples,base,meta) : 0;
+  return depth ? trimTop(base,depth) : box;
+}
+
+async function detectBaseCrop(videoPath, meta, cropRegion, onSamples) {
   if (!meta?.width || !meta?.height) return null;
 
   const sampleW = 144;
@@ -396,6 +409,7 @@ export async function detectActiveVideoCrop(videoPath, meta, cropRegion = 'auto'
     timestamps.map((ts) => sampleRgbFrame(videoPath, ts, sampleW, sampleH))
   );
   const rgbFrames = sampled.filter(Boolean);
+  onSamples(rgbFrames,sampleW,sampleH);
   if (!rgbFrames.length) return null;
 
   const scaleX = meta.width / sampleW;

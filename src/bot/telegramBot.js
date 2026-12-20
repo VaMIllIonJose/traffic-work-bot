@@ -185,6 +185,7 @@ function escapeHtml(str) {
     .replace(/>/g, '&gt;');
 }
 
+import { probeVideo } from '../video/probe.js';
 function buildModerationKeyboard(itemId) {
   const kb = new InlineKeyboard()
     .text('✅ Одобрить', `mod:approve:${itemId}`)
@@ -200,6 +201,7 @@ function buildModerationKeyboard(itemId) {
       .text('⏸ Мидролл', `mod:offer:${itemId}:playerok_midroll`)
       .text('🏷 Баннер на всё видео', `mod:offer:${itemId}:playerok_standard`);
   }
+  kb.row().text('🛠 Исправить', `mod:fix:${itemId}`);
   kb.row().text('🚀 Выложить (Автопостинг)', `ap:pub:${itemId}`);
   return kb;
 }
@@ -668,7 +670,9 @@ export function createTelegramBot() {
       throw new Error(`Файл ролика #${item.id} не найден: ${item.rendered_path}`);
     }
     const isMovieItem = String(item.template_id || '').startsWith('movie_banner');
+    const dimensions = await probeVideo(item.rendered_path).catch(() => null);
     const msg = await bot.api.sendVideo(chatId, new InputFile(item.rendered_path), {
+      ...(dimensions?.width && dimensions?.height ? {width: dimensions.width, height: dimensions.height} : {}),
       caption: buildItemCaption(item),
       parse_mode: 'HTML',
       reply_markup: isMovieItem ? buildMovieModerationKeyboard(item.id, chatId) : buildModerationKeyboard(item.id),
@@ -2983,6 +2987,28 @@ export function createTelegramBot() {
       return;
     }
 
+    if (['fix','donor','blurmenu','cropmenu','crop','blur'].includes(action) && item.status !== 'pending_mod') {
+      await ctx.answerCallbackQuery({text:'Ролик уже не на проверке.'});
+      return;
+    }
+    if (action === 'fix' || action === 'donor') {
+      await ctx.answerCallbackQuery();
+      const kb = new InlineKeyboard();
+      if (action === 'fix') {
+        kb.text('✂️ Баннер донора', 'mod:donor:'+item.id)
+          .text('🌫 Блюр','mod:blurmenu:'+item.id).row()
+          .text('🎯 Кадрирование','mod:cropmenu:'+item.id);
+      } else {
+        for (const n of [12,24,32,40]) {
+          kb.text('Срезать верх '+n+'%', 'mod:crop:'+item.id+':trim'+n);
+          if (n===24 || n===40) kb.row();
+        }
+        kb.text('Без среза','mod:crop:'+item.id+':trim0')
+          .text('Авто','mod:crop:'+item.id+':auto');
+      }
+      await ctx.editMessageReplyMarkup({reply_markup:kb.row().text('↩️ К ролику','mod:back:'+item.id)});
+      return;
+    }
     if (action === 'blurmenu') {
       await ctx.answerCallbackQuery();
       await ctx.editMessageReplyMarkup({
@@ -3002,6 +3028,7 @@ export function createTelegramBot() {
     if (action === 'crop') {
       const region = parts[3] || 'auto';
       const names = { auto: 'Авто', top: 'Верх', center: 'Центр', bottom: 'Низ' };
+      for (const n of [0,12,24,32,40]) names['trim'+n] = 'срез сверху '+n+'%';
       await ctx.answerCallbackQuery({ text: `✂️ Перерезаю кадр: ${names[region] || region}...` });
       try {
         const updated = await rerenderItem(item.id, item.template_id, null, region);

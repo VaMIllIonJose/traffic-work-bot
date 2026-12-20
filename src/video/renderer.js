@@ -4,6 +4,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { CONFIG, PATHS, ROOT_DIR } from '../config.js';
 import { probeVideo } from './probe.js';
+import { safeBlur } from './donorRepair.js';
 import { detectActiveVideoCrop } from './autoCrop.js';
 import { pickContextualHookLinesAsync } from './hookGenerator.js';
 import { getStandardLayout } from '../offers/bannerLayout.js';
@@ -223,7 +224,7 @@ export async function renderVideo({
   }
 
   let blurZones = [];
-  if (Array.isArray(tpl.blurZones) && tpl.blurZones.length) {
+  if (effectiveBlurMode !== 'none' && Array.isArray(tpl.blurZones) && tpl.blurZones.length) {
     blurZones.push(...normalizeRelativeZones(tpl.blurZones, meta.width, meta.height));
   }
   if (effectiveBlurMode === 'auto') {
@@ -404,6 +405,10 @@ export async function renderVideo({
     });
   }
 
+  if (effectiveBlurMode === 'auto') {
+    blurZones = safeBlur(blurZones, precomputedSmartCrop ||
+      {cropX:0,cropY:0,cropW:meta.width,cropH:meta.height});
+  }
   // Apply watermark blur patches on the source stream BEFORE cropping/scaling
   let srcLabel = '0:v';
   if (blurZones.length > 0) {
