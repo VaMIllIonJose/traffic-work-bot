@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { CONFIG, PATHS, ROOT_DIR } from '../config.js';
 import { probeVideo } from './probe.js';
-import { safeBlur } from './donorRepair.js';
+import { safeBlur, visibleBox } from './donorRepair.js';
 import { detectActiveVideoCrop } from './autoCrop.js';
 import { pickContextualHookLinesAsync } from './hookGenerator.js';
 import { getStandardLayout } from '../offers/bannerLayout.js';
@@ -230,10 +230,6 @@ export async function renderVideo({
   if (effectiveBlurMode === 'auto') {
     const autoZones = await detectWatermarkZones(inputPath, meta, outroCutSec);
     blurZones.push(...autoZones);
-  } else if (effectiveBlurMode !== 'none' && PRESET_BLUR_ZONES[effectiveBlurMode]?.zones) {
-    blurZones.push(
-      ...normalizeRelativeZones(PRESET_BLUR_ZONES[effectiveBlurMode].zones, meta.width, meta.height)
-    );
   }
 
   // If offerMode === 'none', skip all banners (e.g. clean YouTube Shorts without banners)
@@ -394,20 +390,17 @@ export async function renderVideo({
     throw new Error(`SKIP_BAD_DONOR: ${precomputedSmartCrop.reason || 'чужой баннер перекрывает кадр'}`);
   }
 
-  if (precomputedSmartCrop?.circleDetected && blurZones.length > 0) {
-    const cx = precomputedSmartCrop.circleCenterX;
-    const cy = precomputedSmartCrop.circleCenterY;
-    const r = precomputedSmartCrop.circleRadius;
-    blurZones = blurZones.filter((z) => {
-      const zcx = z.x + z.w / 2;
-      const zcy = z.y + z.h / 2;
-      return Math.hypot(zcx - cx, zcy - cy) <= r * 0.98;
-    });
-  }
-
+  const viewport = visibleBox(meta, precomputedSmartCrop, tpl.mode);
   if (effectiveBlurMode === 'auto') {
-    blurZones = safeBlur(blurZones, precomputedSmartCrop ||
-      {cropX:0,cropY:0,cropW:meta.width,cropH:meta.height});
+    blurZones = safeBlur(blurZones, viewport);
+  } else if (effectiveBlurMode !== 'none' && PRESET_BLUR_ZONES[effectiveBlurMode]?.zones) {
+    // A user picks a location on the visible video, not on the original donor canvas.
+    const manual = normalizeRelativeZones(
+      PRESET_BLUR_ZONES[effectiveBlurMode].zones, viewport.cropW, viewport.cropH
+    );
+    blurZones.push(...manual.map(z => ({
+      ...z, x: z.x + viewport.cropX, y: z.y + viewport.cropY,
+    })));
   }
   // Apply watermark blur patches on the source stream BEFORE cropping/scaling
   let srcLabel = '0:v';

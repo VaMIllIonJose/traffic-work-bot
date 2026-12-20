@@ -71,7 +71,7 @@ async function main() {
   process.once('SIGINT', shutdown);
   process.once('SIGTERM', shutdown);
 
-    console.log('[app] Donor repair enabled');
+    console.log('[app] Donor repair v2: multi-frame banners, viewport blur');
   console.log('[bot] Запуск Telegram-бота (long polling)...');
   await bot.api.setMyCommands([
     { command: 'start', description: 'Открыть главное меню' },

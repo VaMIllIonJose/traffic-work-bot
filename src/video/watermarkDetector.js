@@ -117,7 +117,7 @@ function extractWordsFromOcrResult(data) {
   return words;
 }
 
-function mergeOverlappingBoxes(boxes, gap = 42) {
+export function mergeOverlappingBoxes(boxes, gap = 8) {
   if (!boxes.length) return [];
   const list = boxes.map((b) => ({ ...b }));
   let merged = true;
@@ -133,7 +133,10 @@ function mergeOverlappingBoxes(boxes, gap = 42) {
           a.startSec == null ||
           b.startSec == null ||
           (a.startSec <= b.endSec + 1.5 && b.startSec <= a.endSec + 1.5);
-        if (overlapX && overlapY && timeTouch) {
+        // Keep separate lines and icon detections independent of text tracking.
+        const sameRow = Math.abs((a.y+a.h/2)-(b.y+b.h/2)) <= Math.min(a.h,b.h)*0.55;
+        const sameKind = (a.matchedText === '[IG_ICON]') === (b.matchedText === '[IG_ICON]');
+        if (overlapX && overlapY && timeTouch && sameRow && sameKind) {
           const x1 = Math.min(a.x, b.x);
           const y1 = Math.min(a.y, b.y);
           const x2 = Math.max(a.x + a.w, b.x + b.w);
@@ -143,7 +146,7 @@ function mergeOverlappingBoxes(boxes, gap = 42) {
           const endSec =
             a.endSec != null && b.endSec != null ? Math.max(a.endSec, b.endSec) : undefined;
           const detectedAtSec = a.detectedAtSec ?? b.detectedAtSec;
-          list[i] = { x: x1, y: y1, w: x2 - x1, h: y2 - y1, startSec, endSec, detectedAtSec };
+          list[i] = { ...a, x: x1, y: y1, w: x2 - x1, h: y2 - y1, startSec, endSec, detectedAtSec };
           list.splice(j, 1);
           merged = true;
           break;
@@ -464,10 +467,10 @@ async function detectStationaryIgIconZones(videoPath, meta) {
           const ry0 = minY * scaleY;
           const rw = cw * scaleX;
           const rh = ch * scaleY;
-          // Cover both the IG icon AND the @HANDLE text right underneath it
-          const padX = Math.max(rw * 2.1, 115);
-          const padTop = Math.max(16, rh * 0.3);
-          const padBottom = Math.max(rh * 1.45, 76);
+          // OCR handles text separately. Only cover the icon actually observed.
+          const padX = Math.max(3, rw * 0.1);
+          const padTop = Math.max(3, rh * 0.1);
+          const padBottom = padTop;
 
           const zx = Math.max(0, Math.round(rx0 - padX));
           const zy = Math.max(0, Math.round(ry0 - padTop));
@@ -475,13 +478,14 @@ async function detectStationaryIgIconZones(videoPath, meta) {
           const zy2 = Math.min(meta.height, Math.round(ry0 + rh + padBottom));
           const zw = makeEven(Math.max(24, zx2 - zx));
           const zh = makeEven(Math.max(24, zy2 - zy));
-          if (zw * zh <= meta.width * meta.height * 0.22) {
+          if (zw * zh <= Math.min(meta.width, meta.height) ** 2 * 0.012) {
             zones.push({
               x: Math.min(zx, Math.max(0, meta.width - zw)),
               y: Math.min(zy, Math.max(0, meta.height - zh)),
               w: zw,
               h: zh,
               matchedText: '[IG_ICON]',
+              detectedAtSec: dur * 0.22,
             });
           }
         }
@@ -617,35 +621,7 @@ export async function detectWatermarkZones(videoPath, meta, activeDurationOverri
       checkPair(half1Latin[0], half2Latin[0], { startSec: 0, endSec: dur + 1 }, 0);
     }
 
-    // Downloaded IG Reels symmetry rule:
-    // Ensure the opposite IG jump corner exists so per-second tracking can toggle cleanly between them.
-    if (isIgDownloaded && rawBoxes.length > 0 && fullDur >= 5) {
-      const hasRight = rawBoxes.some((b) => b.x > meta.width * 0.50);
-      const hasLeft = rawBoxes.some((b) => b.x < meta.width * 0.35);
-
-      if (hasRight && !hasLeft) {
-        rawBoxes.push({
-          x: Math.round(meta.width * 0.02),
-          y: Math.round(meta.height * 0.62),
-          w: makeEven(meta.width * 0.32),
-          h: makeEven(meta.height * 0.20),
-          startSec: 0,
-          endSec: dur + 1,
-          _isMirror: true,
-        });
-      }
-      if (hasLeft && !hasRight) {
-        rawBoxes.push({
-          x: Math.round(meta.width * 0.65),
-          y: Math.round(meta.height * 0.20),
-          w: makeEven(meta.width * 0.33),
-          h: makeEven(meta.height * 0.22),
-          startSec: 0,
-          endSec: dur + 1,
-          _isMirror: true,
-        });
-      }
-    }
+    // Never invent a second blur zone just because the platform can move its logo.
   } catch (err) {
     console.warn('[watermarkDetector] OCR пропущен из-за ошибки:', err.message);
   } finally {
@@ -769,8 +745,6 @@ async function trackWatermarkTimeWindows(videoPath, meta, dur, zones, isIgDownlo
     const scaleX = w / meta.width;
     const scaleY = h / meta.height;
 
-    const trackedFlags = new Map();
-
     for (const z of zones) {
       if (z.detectedAtSec == null) continue;
       const x0 = Math.max(2, Math.min(w - 10, Math.round(z.x * scaleX)));
@@ -795,26 +769,7 @@ async function trackWatermarkTimeWindows(videoPath, meta, dur, zones, isIgDownlo
       // should stay blurred full-duration if they span both halves, rather than flickering off on low NCC!
       const isFullSpanStationary = !isIgDownloaded && z.startSec <= 0.25 && z.endSec >= dur - 0.5;
       if (!isFullSpanStationary && hits > 0 && hits < nFrames) {
-        trackedFlags.set(z, flags);
         z.timeWindows = boolsToWindows(flags);
-      }
-    }
-
-    // If an IG mirror zone was synthesized (no direct detectedAtSec), give it the exact complement
-    // of the tracked opposite corner so ONLY the active corner is blurred at any second!
-    if (isIgDownloaded) {
-      const primaryEntry = Array.from(trackedFlags.entries())[0];
-      if (primaryEntry) {
-        const [, primaryFlags] = primaryEntry;
-        for (const z of zones) {
-          if (z.detectedAtSec == null && !z.timeWindows) {
-            const compFlags = primaryFlags.map((v) => !v);
-            const compWins = boolsToWindows(compFlags);
-            if (compWins.length > 0) {
-              z.timeWindows = compWins;
-            }
-          }
-        }
       }
     }
   } catch {

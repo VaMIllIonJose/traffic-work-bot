@@ -386,6 +386,10 @@ export async function detectActiveVideoCrop(videoPath, meta, cropRegion = 'auto'
   const base = box || {cropX:0,cropY:0,cropW:meta.width,cropH:meta.height};
   const depth = manual ? Number(manual[1])/100 :
     samples ? promoDepth(...samples,base,meta) : 0;
+  if (!manual && depth > .38) {
+    return {rejectUnremovableBanner:true, reason:'баннер занимает слишком большую часть видео'};
+  }
+  if (depth) console.log('[autoCrop] Срез сверху ' + Math.round(depth*100) + '% (' + cropRegion + ')');
   return depth ? trimTop(base,depth) : box;
 }
 
@@ -546,6 +550,7 @@ async function detectDonorContentBoxWithVision(videoPath, meta) {
         cropH: side,
         splitDetected: false,
         circleDetected: true,
+        rgbCircle: true,
         circleCenterX: Math.round(cxPx),
         circleCenterY: Math.round(cyPx),
         circleRadius: Math.round(side / 2),
