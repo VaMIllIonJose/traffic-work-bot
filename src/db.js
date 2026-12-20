@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { PATHS, ensureDirectories } from './config.js';
+import { CONFIG, PATHS, ensureDirectories } from './config.js';
 
 ensureDirectories();
 
@@ -74,6 +74,7 @@ db.exec(`
 for (const alterSql of [
   "ALTER TABLE items ADD COLUMN render_options TEXT DEFAULT '{}'",
   "ALTER TABLE sources ADD COLUMN category TEXT DEFAULT 'memes'",
+  "ALTER TABLE sources ADD COLUMN preset_key TEXT NOT NULL DEFAULT ''",
   "ALTER TABLE items ADD COLUMN profile_id TEXT DEFAULT ''",
   "ALTER TABLE items ADD COLUMN assigned_to TEXT DEFAULT ''",
   "ALTER TABLE items ADD COLUMN views INTEGER DEFAULT 0",
@@ -198,18 +199,33 @@ export function removeAllowedUser(chatId) {
   return users;
 }
 
+function instagramHandle(target) {
+  return String(target).trim().toLowerCase()
+    .replace(/^(?:https?:\/\/)?(?:www\.)?instagram\.com\//, '')
+    .replace(/^@/, '').split(/[/?#]/)[0];
+}
+
 export function seedSourcesFromConfig() {
   if (!fs.existsSync(PATHS.sourcesFile)) return;
   const raw = fs.readFileSync(PATHS.sourcesFile, 'utf8');
   const list = JSON.parse(raw);
   const insert = db.prepare(`
-    INSERT OR IGNORE INTO sources (id, type, category, target, label, template, enabled, notes)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT OR IGNORE INTO sources (id, type, category, target, label, template, enabled, notes, preset_key)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   const syncCategory = db.prepare(`
     UPDATE sources SET category = ?, label = ?, notes = ? WHERE id = ?
   `);
   for (const s of list) {
+    let preset = '';
+    if (s.scope === 'owner_preset') {
+      if (!CONFIG.adminChatId) continue;
+      // Bind on first import. A restart or profile switch must not move this donor.
+      preset = styleKey(CONFIG.adminChatId);
+      const existing = getSources().find(row => row.type === 'instagram' &&
+        instagramHandle(row.target) === instagramHandle(s.target));
+      if (existing) continue;
+    }
     const cat = s.category || (s.type === 'local_folder' ? 'personal' : 'memes');
     insert.run(
       s.id,
@@ -219,10 +235,26 @@ export function seedSourcesFromConfig() {
       s.label || s.target,
       s.template || 'triple_circle',
       s.enabled ? 1 : 0,
-      s.notes || ''
+      s.notes || '',
+      preset
     );
     syncCategory.run(cat, s.label || s.target, s.notes || '', s.id);
   }
+  if (CONFIG.adminChatId) {
+    const names = presetDonors(CONFIG.adminChatId);
+    if (names.length) console.log('[reels] Active preset', profileName(CONFIG.adminChatId), names.join(' '));
+  }
+}
+
+export function presetDonors(chatId, profileId = getActiveProfileId(chatId)) {
+  const key = styleKey(chatId, profileId);
+  return getSources(true).filter(s => s.preset_key && s.preset_key === key)
+    .map(s => '@' + instagramHandle(s.target));
+}
+
+export function sourcesForProfile(chatId, profileId = getActiveProfileId(chatId)) {
+  const key = styleKey(chatId, profileId);
+  return getSources(true).filter(s => !s.preset_key || s.preset_key === key);
 }
 
 export function getSources(onlyEnabled = false) {

@@ -490,6 +490,26 @@
     "notes": "Донор кружков от пользователя (пачка #2)"
   },
   {
+    "id": "ig_irinakesaeva",
+    "type": "instagram",
+    "scope": "owner_preset",
+    "category": "memes",
+    "target": "https://www.instagram.com/irinakesaeva/reels/",
+    "label": "@irinakesaeva",
+    "template": "triple_circle",
+    "enabled": true
+  },
+  {
+    "id": "ig_lampa_krugi",
+    "type": "instagram",
+    "scope": "owner_preset",
+    "category": "memes",
+    "target": "https://www.instagram.com/lampa.krugi/reels/",
+    "label": "@lampa.krugi",
+    "template": "triple_circle",
+    "enabled": true
+  },
+  {
     "id": "tt_search_prikoly",
     "type": "tiktok_search",
     "category": "memes",

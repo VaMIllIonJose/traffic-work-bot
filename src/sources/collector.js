@@ -4,6 +4,7 @@ import { CONFIG, PATHS, ROOT_DIR } from '../config.js';
 import {
   getActiveProfileId,
   getSources,
+  sourcesForProfile,
   hasSeenItem,
   createItem,
   getItemById,
@@ -231,7 +232,9 @@ export async function claimViralVideosForUser({
   shouldStop,
 }) {
   const paused = pausedDonors(chatId, profileId);
-  let sources = getSources(true).filter(s => s.type !== 'instagram' || !paused.has(s.id));
+  // Explicit replays still use the user's own approved library across styles.
+  const sourcePool = replayId ? getSources(true) : sourcesForProfile(chatId, profileId);
+  let sources = sourcePool.filter(s => s.type !== 'instagram' || !paused.has(s.id));
   if (excludedSourceId) sources = sources.filter(s => s.id !== excludedSourceId);
   // Private local folder (local_pool) is strictly admin-only
   const isAdminUser = CONFIG.adminChatId && String(chatId) === String(CONFIG.adminChatId);

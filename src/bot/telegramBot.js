@@ -4,6 +4,7 @@ import { Bot, InlineKeyboard, InputFile, Keyboard } from 'grammy';
 import { CONFIG, PATHS } from '../config.js';
 import {
   getSources,
+  presetDonors,
   getSourceById,
   getActiveProfileId, selectProfile, saveProfileName, profileName, styleKey, hasSeenItem,
   upsertSource,
@@ -906,6 +907,7 @@ export function createTelegramBot() {
   async function showMyStyle(ctx) {
     const chatId = String(ctx.chat.id);
     const summary = getUserStyleSummary(chatId);
+    const donors = presetDonors(chatId);
     const bgName = summary.backgroundPreset
       ? summary.backgroundPreset.label
       : summary.background
@@ -913,6 +915,7 @@ export function createTelegramBot() {
         : 'Общий (Золотой закат)';
     const text = [
       `<b>🎨 Пресет · ${escapeHtml(profileName(chatId))}</b>`,
+      ...(donors.length ? ['📸 Личные доноры · ' + escapeHtml(donors.join(', '))] : []),
       `💬 ${positionLabel(summary.hookPosition)}. Текст генерируется под ролик.`,
       `🌀 Кольца <b>${summary.ringsEnabled ? 'включены' : 'выключены'}</b>`,
       '',
