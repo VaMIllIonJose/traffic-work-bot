@@ -6,13 +6,13 @@ import { getUserStyleSummary } from '../userStyles.js';
 import { pausedDonors, getDonor } from './instagramDonor.js';
 
 export function positionLabel(position) {
-  return position === 'top' ? 'Над кружком' : 'Между кружком и кольцами';
+  return position === 'top' ? 'Над кружком' : 'Под кружком';
 }
 
 export function profileSummary(chatId, id = getActiveProfileId(chatId)) {
   const style = getUserStyleSummary(chatId, id);
   const bg = style.backgroundPreset?.label || (style.background ? 'Свой фон' : '🌅 Закат');
-  return `👤 ${profileName(chatId, id)}\n${bg} · блюр ${style.backgroundBlurPct}%\n💬 ${positionLabel(style.hookPosition)}`;
+  return `👤 ${profileName(chatId, id)}\n${bg} · блюр ${style.backgroundBlurPct}%\n💬 ${positionLabel(style.hookPosition)} · ${style.ringsEnabled ? 'с кольцами' : 'без колец'}`;
 }
 
 export async function showProfiles(ctx, mode = 'ig', offset = 0) {

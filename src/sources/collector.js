@@ -14,7 +14,7 @@ import { isSolidScreenGarbage } from '../video/autoCrop.js';
 import { evaluateViralQualityWithVision, verifyRenderedVideoWithVision } from '../ai/aiRouter.js';
 import { renderVideo } from '../video/renderer.js';
 import { pausedDonors } from '../bot/instagramDonor.js';
-import { getHookPosition, getUserBackground, getUserBackgroundBlur, getUserTemplate, pickUserBanner } from '../userStyles.js';
+import { getHookPosition, getRingsEnabled, getUserBackground, getUserBackgroundBlur, getUserTemplate, pickUserBanner } from '../userStyles.js';
 import { cleanCaption } from './captionCleaner.js';
 import { fetchTelegramChannelVideos, downloadTelegramVideo } from './telegramPublic.js';
 import {
@@ -63,6 +63,7 @@ function resolveUserRenderOverrides(chatId, fallbackTemplate, profileId) {
   }
   return {
     hookPosition: getHookPosition(chatId, profileId),
+    ringsEnabled: getRingsEnabled(chatId, profileId),
     templateId: getUserTemplate(chatId, profileId) || fallbackTemplate,
     bannerOverride: pickUserBanner(chatId, profileId),
     backgroundOverride: getUserBackground(chatId, profileId),
@@ -109,6 +110,7 @@ export async function processRawVideo({
           ? null
           : overrides.bannerOverride,
       hookPosition: overrides.hookPosition,
+      ringsEnabled: overrides.ringsEnabled,
       backgroundOverride: overrides.backgroundOverride,
       backgroundBlurPct: overrides.backgroundBlurPct,
       blurPreset,
@@ -131,7 +133,7 @@ export async function processRawVideo({
     profileId,
     assignedTo: String(assignedTo || ''),
     views: Number(views) || 0,
-    renderOptions: { offerMode, hookPosition: overrides.hookPosition, blurPreset: result.blurMode, cropRegion: 'auto' },
+    renderOptions: { offerMode, hookPosition: overrides.hookPosition, ringsEnabled: overrides.ringsEnabled, blurPreset: result.blurMode, cropRegion: 'auto' },
   });
 
   item._blurZonesCount = result.blurZonesCount;
@@ -175,6 +177,7 @@ async function rerenderItemNow(itemId, newTemplateId, blurPreset, cropRegion, of
           ? null
           : overrides.bannerOverride,
       hookPosition: overrides.hookPosition,
+      ringsEnabled: overrides.ringsEnabled,
       backgroundOverride: overrides.backgroundOverride,
       backgroundBlurPct: overrides.backgroundBlurPct,
       blurPreset: selectedBlur,
@@ -188,7 +191,7 @@ async function rerenderItemNow(itemId, newTemplateId, blurPreset, cropRegion, of
     rendered_path: result.outputPath,
     template_id: result.templateId,
     banner_used: result.bannerPath ? path.basename(result.bannerPath) : '',
-    render_options: JSON.stringify({ offerMode, hookPosition: overrides.hookPosition, blurPreset: result.blurMode, cropRegion: selectedCrop }),
+    render_options: JSON.stringify({ offerMode, hookPosition: overrides.hookPosition, ringsEnabled: overrides.ringsEnabled, blurPreset: result.blurMode, cropRegion: selectedCrop }),
     status: 'pending_mod',
     approved_path: '',
   });

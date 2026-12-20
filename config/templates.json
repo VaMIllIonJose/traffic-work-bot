@@ -46,8 +46,8 @@
       }
     },
     "triple_circle": {
-      "name": "Стиль @lampa.krugi — кружок + тонкие кольца + Playerok",
-      "description": "Чистый 0-й кадр фона -> плавный fade-in крупного кружка с приколом (920px), маленьких полупрозрачных колец (430px) без чёрного пятна и Playerok сверху.",
+      "name": "Кружок + фон + Playerok",
+      "description": "Кружок 920 пикселей с фоном и надписью. Кольца можно включить в стиле профиля.",
       "mode": "triple_circle",
       "background": "assets/backgrounds/parkour/parkour_sunset_1.mp4",
       "secondaryVideo": "rings_rotate",
@@ -68,8 +68,8 @@
       }
     },
     "triple_square": {
-      "name": "Квадрат (для субтитров) + закат + кольца + Playerok",
-      "description": "Тот же золотой закат, чистые кольца снизу и Playerok, но сам ролик в аккуратном скруглённом квадрате 920×920 — субтитры никогда не обрезаются.",
+      "name": "Квадрат + фон + Playerok",
+      "description": "Скруглённый квадрат 920×920 для роликов с субтитрами. Кольца можно включить в стиле профиля.",
       "mode": "triple_square",
       "background": "assets/backgrounds/parkour/parkour_sunset_1.mp4",
       "secondaryVideo": "rings_rotate",
@@ -91,8 +91,8 @@
       }
     },
     "yt_reaction": {
-      "name": "YouTube Реакция + Кружок + Фон + Кольца",
-      "description": "Сверху реакция (430px), по центру ровный кружок 860px на выбранном фоне (с блюром), жёлтая подпись по теме, кольца снизу и баннер.",
+      "name": "YouTube Реакция + Кружок + Фон",
+      "description": "Сверху реакция, по центру кружок 860 пикселей. Фон и кольца зависят от настроек профиля.",
       "mode": "yt_reaction",
       "background": "assets/backgrounds/parkour/parkour_sunset_1.mp4",
       "secondaryVideo": "rings_rotate",
@@ -117,7 +117,7 @@
       }
     },
     "yt_reaction_square": {
-      "name": "YouTube Реакция + Квадрат + Фон + Кольца",
+      "name": "YouTube Реакция + Квадрат + Фон",
       "description": "То же самое, но прикол в аккуратном скруглённом квадрате 860x860 — идеально, если в ролике есть субтитры.",
       "mode": "yt_reaction_square",
       "background": "assets/backgrounds/parkour/parkour_sunset_1.mp4",

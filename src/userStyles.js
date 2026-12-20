@@ -124,6 +124,7 @@ export function clearUserStyle(chatId, profileId = getActiveProfileId(chatId)) {
   setUserBackgroundPreset(chatId, '', profileId);
   setUserBackgroundBlur(chatId, 0, profileId);
   setHookPosition(chatId, 'between', profileId);
+  setRingsEnabled(chatId, false, profileId);
   setSetting(`user_offer_mode_${styleKey(chatId, profileId)}`, '');
 }
 
@@ -132,12 +133,21 @@ export function getUserStyleSummary(chatId, profileId = getActiveProfileId(chatI
   const presetObj = BUILTIN_BACKGROUNDS.find((b) => b.id === presetId) || null;
   return {
     hookPosition: getHookPosition(chatId, profileId),
+    ringsEnabled: getRingsEnabled(chatId, profileId),
     template: getUserTemplate(chatId, profileId),
     background: getUserBackground(chatId, profileId),
     backgroundPreset: presetObj,
     backgroundBlurPct: getUserBackgroundBlur(chatId, profileId),
     banners: listUserBanners(chatId, profileId),
   };
+}
+
+export function getRingsEnabled(chatId, profileId = getActiveProfileId(chatId)) {
+  return getSetting(`style_rings_${styleKey(chatId, profileId)}`, '0') === '1';
+}
+
+export function setRingsEnabled(chatId, enabled, profileId = getActiveProfileId(chatId)) {
+  setSetting(`style_rings_${styleKey(chatId, profileId)}`, enabled ? '1' : '0');
 }
 
 export function getHookPosition(chatId, profileId = getActiveProfileId(chatId)) {

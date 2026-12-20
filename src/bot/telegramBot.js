@@ -36,6 +36,7 @@ import {
   getUserBackgroundBlur,
   getUserStyleSummary,
   setHookPosition,
+  setRingsEnabled,
   getUserTemplate,
   saveUserAsset,
   setUserBackgroundBlur,
@@ -270,8 +271,9 @@ function bindPreset(chatId, keyboard) {
   return keyboard;
 }
 
-function buildStyleMenuKeyboard() {
+function buildStyleMenuKeyboard(ringsEnabled) {
   return new InlineKeyboard()
+    .text(ringsEnabled ? '🌀 Выключить кольца' : '🌀 Включить кольца', ringsEnabled ? 'style:rings:off' : 'style:rings:on').row()
     .text('💬 Расположение надписи', 'style:position').row()
     .text('🖼 Выбрать фон (10 готовых + свой)', 'style:bgmenu')
     .row()
@@ -889,7 +891,7 @@ export function createTelegramBot() {
         .text('⚪ Круг (без реакции)', 'wiz:yt:tpl:triple_circle')
         .text('⬜ Квадрат (без реакции)', 'wiz:yt:tpl:triple_square');
       await ctx.reply(
-        '▶️ <b>YouTube Shorts</b>\n\n<b>Шаг 1 из 3:</b> Выбери формат видео (кружок/квадрат единого размера с фоном, кольцами и подписью):',
+        '▶️ <b>YouTube Shorts</b>\n\nВыбери формат видео. Фон и кольца зависят от выбранного профиля.',
         {
           parse_mode: 'HTML',
           reply_markup: kb,
@@ -908,18 +910,19 @@ export function createTelegramBot() {
     const text = [
       `<b>🎨 Пресет · ${escapeHtml(profileName(chatId))}</b>`,
       `💬 ${positionLabel(summary.hookPosition)}. Текст генерируется под ролик.`,
+      `🌀 Кольца <b>${summary.ringsEnabled ? 'включены' : 'выключены'}</b>`,
       '',
       `• Шаблон по умолчанию: <code>${escapeHtml(summary.template || 'Авто (по источнику)')}</code>`,
       `• Фон: <b>${escapeHtml(bgName)}</b>`,
       `• Размытие (блюр) фона: <b>${summary.backgroundBlurPct}%</b>`,
       `• Личных баннеров: <b>${summary.banners.length || '0 (используется Playerok)'}</b>`,
       '',
-      'Настройки сохраняются автоматически. Позиция надписи применяется к форматам «Круг» и «Квадрат» с кольцами.',
+      'Настройки сохраняются автоматически. Позиция надписи применяется к форматам «Круг» и «Квадрат».',
     ].join('\n');
 
     await ctx.reply(text, {
       parse_mode: 'HTML',
-      reply_markup: bindPreset(chatId, buildStyleMenuKeyboard()),
+      reply_markup: bindPreset(chatId, buildStyleMenuKeyboard(summary.ringsEnabled)),
     });
   }
 
@@ -2134,7 +2137,7 @@ export function createTelegramBot() {
 
         // cat === 'sketches' -> pick template (all sketches enforce >=12.5s for midroll Playerok!)
         const kb = new InlineKeyboard()
-          .text('⚪ Круг (закат + кольца)', 'wiz:go:sketches_all:triple_circle:playerok_auto')
+          .text('⚪ Круг с фоном профиля', 'wiz:go:sketches_all:triple_circle:playerok_auto')
           .row()
           .text('⬜ Квадрат (2 человека / субтитры)', 'wiz:go:sketches_all:triple_square:playerok_auto')
           .row()
@@ -2156,7 +2159,7 @@ export function createTelegramBot() {
           return;
         }
         const kb = new InlineKeyboard()
-          .text('⚪ Круг (закат + кольца)', `wiz:go:${srcKey}:triple_circle:playerok_auto`)
+          .text('⚪ Круг с фоном профиля', `wiz:go:${srcKey}:triple_circle:playerok_auto`)
           .row()
           .text('⬜ Квадрат (субтитры)', `wiz:go:${srcKey}:triple_square:playerok_auto`)
           .row()
@@ -2584,12 +2587,18 @@ export function createTelegramBot() {
         await ctx.answerCallbackQuery({ text: 'Дождись окончания монтажа или нажми «Стоп».' });
         return;
       }
+      if (parts[1] === 'rings' && ['on', 'off'].includes(parts[2])) {
+        const enabled = parts[2] === 'on';
+        setRingsEnabled(chatId, enabled);
+        await ctx.answerCallbackQuery({ text: enabled ? 'Кольца включены' : 'Кольца выключены' });
+        return showMyStyle(ctx);
+      }
       if (parts[1] === 'position') {
         const id = getActiveProfileId(chatId) || 'main';
         await ctx.answerCallbackQuery();
         await ctx.reply(`💬 Где поставить надпись в профиле «${profileName(chatId)}»?\n\nТекст бот придумает для каждого ролика. Постоянный баннер займёт свободное место. Мидролл останется отдельной вставкой.`, {
           reply_markup: new InlineKeyboard()
-            .text('1 · Между кружком и кольцами', 'style:hook:between:' + id).row()
+            .text('1 · Под кружком, баннер над ним', 'style:hook:between:' + id).row()
             .text('2 · Над кружком, баннер под ним', 'style:hook:top:' + id).row()
             .text('← К пресету', 'style:home'),
         });
@@ -3058,7 +3067,7 @@ export function createTelegramBot() {
       await ctx.reply(
         `🤣 <b>Реакция YouTube для ролика #${item.id}</b>\n` +
           `🖼 Фон: <b>${escapeHtml(bgName)}</b> | 🌫 Блюр: <b>${blurPct}%</b>\n` +
-          `Кольца снизу + жёлтая подпись по теме добавятся автоматически.\n\n` +
+          `Кольца ${styleSummary.ringsEnabled ? 'включены' : 'выключены'}. Подпись добавится автоматически.\n\n` +
           `Выбери форму (круг/квадрат) и режим баннера:`,
         { parse_mode: 'HTML', reply_markup: kb }
       );

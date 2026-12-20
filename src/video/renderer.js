@@ -174,6 +174,7 @@ export async function renderVideo({
   bannerOverride = null,
   backgroundOverride = null,
   hookPosition = 'between',
+  ringsEnabled = false,
   backgroundBlurPct = 0,
   blurPreset = null,
   cropRegion = 'auto',
@@ -302,7 +303,7 @@ export async function renderVideo({
     tpl.mode === 'yt_reaction' ||
     tpl.mode === 'yt_reaction_square'
   ) {
-    const secPath = resolveBackground(tpl.secondaryVideo || 'rings_rotate');
+    const secPath = ringsEnabled ? resolveBackground(tpl.secondaryVideo || 'rings_rotate') : null;
     if (secPath) {
       if (isAnimatedAsset(secPath)) {
         inputs.push('-stream_loop', '-1', '-i', secPath);
@@ -317,11 +318,13 @@ export async function renderVideo({
     const topMaskPath = isSquareShape
       ? await ensureRoundedRectMask(topD, topD, Math.round(tpl.topCircle?.radius ?? 40))
       : await ensureCircleMask(topD);
-    const botMaskPath = await ensureCircleMask(botD);
     inputs.push('-loop', '1', '-t', String(duration), '-i', topMaskPath);
     topMaskIdx = nextIdx++;
-    inputs.push('-loop', '1', '-t', String(duration), '-i', botMaskPath);
-    botMaskIdx = nextIdx++;
+    if (secIdx !== null) {
+      const botMaskPath = await ensureCircleMask(botD);
+      inputs.push('-loop', '1', '-t', String(duration), '-i', botMaskPath);
+      botMaskIdx = nextIdx++;
+    }
   }
 
   // Optional single-shot continuous 34s master reaction clip (with native lip-synced audio!) for yt_reaction

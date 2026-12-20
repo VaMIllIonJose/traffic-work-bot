@@ -126,6 +126,12 @@ test('Telegram profile setup, signed-in user only, stale cards and cross-profile
   await msg('Сакура');
   assert.equal(profileName(uid),'Сакура');
   assert.equal(listProfiles(uid).length,2);
+  assert.equal(getUserStyleSummary(uid).ringsEnabled,false);
+  assert.ok(buttons().includes('style:rings:on~p1'));
+  await tap('style:rings:on~p1');
+  await tap('style:rings:on~p1');
+  assert.equal(getUserStyleSummary(uid).ringsEnabled,true);
+  assert.ok(buttons().includes('style:rings:off~p1'));
   await tap('style:setbg:mc_village');
   await tap('style:setblur:25');
   await tap('style:position');
@@ -137,6 +143,8 @@ test('Telegram profile setup, signed-in user only, stale cards and cross-profile
   assert.ok(buttons().includes('pr:reuse:p1:'+old.id));
   await tap('pr:pick:ig:main');
   assert.equal(getActiveProfileId(uid),'');
+  await tap('style:rings:on~p1');
+  assert.equal(getUserStyleSummary(uid).ringsEnabled,false);
   await tap('style:setbg:parkour~p1');
   assert.equal(getUserStyleSummary(uid).backgroundPreset,null);
   await tap('style:hook:top:p1');
@@ -144,6 +152,9 @@ test('Telegram profile setup, signed-in user only, stale cards and cross-profile
   await tap('pr:pick:ig:p1');
   assert.ok(buttons().includes('pr:reels~p1'));
   assert.ok(messages.at(-1).text.includes('Сакура'));
+  assert.equal(getUserStyleSummary(uid).ringsEnabled,true);
+  await tap('style:rings:off~p1');
+  assert.equal(getUserStyleSummary(uid).ringsEnabled,false);
   assert.equal(getUserStyleSummary(uid).hookPosition,'top');
   assert.equal(getUserStyleSummary(uid).backgroundBlurPct,25);
   assert.equal(getUserStyleSummary(uid).backgroundPreset.id,'mc_village');
