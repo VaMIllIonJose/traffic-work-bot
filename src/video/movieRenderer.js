@@ -845,7 +845,14 @@ export async function renderMovieWithBanner({
     let keyFilter = '';
     if (isVideoBnr && bnrExt !== '.mov') {
       const keyColor = await detectBannerChromaColor(chosenBanner);
-      keyFilter = `,colorkey=${keyColor}:0.24:0.10`;
+      const hexNum = Number.parseInt(String(keyColor).replace(/^0x/i, ''), 16);
+      const kr = (hexNum >> 16) & 0xff;
+      const kg = (hexNum >> 8) & 0xff;
+      const kb = hexNum & 0xff;
+      const isGreenChroma = kg >= 160 && kg > kr + 70 && kg > kb + 70;
+      keyFilter = isGreenChroma
+        ? `,chromakey=${keyColor}:0.28:0.06,despill=type=green:mix=0.5:expand=0`
+        : `,colorkey=${keyColor}:0.24:0.10`;
     }
     const cropBnrFilter = isLargeSquareChroma ? 'crop=iw*0.84:ih*0.46:iw*0.08:ih*0.26,' : '';
     filters.push(

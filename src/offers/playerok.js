@@ -173,6 +173,18 @@ async function runFfmpeg(args) {
   }
 }
 
+function buildChromaKeyFilter(keyColor, similarity = 0.28, blend = 0.06) {
+  const hexNum = Number.parseInt(String(keyColor).replace(/^0x/i, ''), 16);
+  const kr = (hexNum >> 16) & 0xff;
+  const kg = (hexNum >> 8) & 0xff;
+  const kb = hexNum & 0xff;
+  const isGreenChroma = kg >= 160 && kg > kr + 70 && kg > kb + 70;
+  if (isGreenChroma) {
+    return `,chromakey=${keyColor}:${similarity}:${blend},despill=type=green:mix=0.5:expand=0`;
+  }
+  return `,colorkey=${keyColor}:${similarity}:${blend}`;
+}
+
 /**
  * Inserts a Playerok standard animated banner (looped full duration) over a 1080x1920 base video.
  * Supports .mov (native alpha) and .mp4 (solid chromakey background).
@@ -182,8 +194,8 @@ export async function applyPlayerokStandardOverlay({
   standardPath,
   outputPath,
   chromaColor = null,
-  chromaSimilarity = 0.25,
-  chromaBlend = 0.08,
+  chromaSimilarity = 0.28,
+  chromaBlend = 0.06,
   bannerWidth = 780,
   bannerY = 85,
   slotHeight = null,
@@ -209,7 +221,7 @@ export async function applyPlayerokStandardOverlay({
     const kb = hexNum & 0xff;
     const isGreenChroma = kg >= 160 && kg > kr + 70 && kg > kb + 70;
     if (isPlayerokSquareVideo || isGreenChroma || keyColor === '0x00FF00' || chromaColor) {
-      keyFilter = `,colorkey=${keyColor}:${chromaSimilarity}:${chromaBlend}`;
+      keyFilter = buildChromaKeyFilter(keyColor, chromaSimilarity, chromaBlend);
     }
   }
   // Clean frame 0 + smooth 0.25s fade-in matching @lampa.krugi / @chamel1x / @wwpixd
@@ -274,8 +286,8 @@ export async function applyPlayerokMidroll({
   insertAt,
   outputPath,
   chromaColor = null,
-  chromaSimilarity = 0.25,
-  chromaBlend = 0.08,
+  chromaSimilarity = 0.24,
+  chromaBlend = 0.06,
   outW = 1080,
   outH = 1920,
   outFps = 30,
@@ -290,7 +302,7 @@ export async function applyPlayerokMidroll({
   const useChroma = !isImage && ext !== '.mov';
   const keyColor = useChroma ? (chromaColor || (await detectChromaColor(midrollPath))) : null;
   const keyFilter = useChroma
-    ? `,colorkey=${keyColor}:${chromaSimilarity}:${chromaBlend}`
+    ? buildChromaKeyFilter(keyColor, chromaSimilarity, chromaBlend)
     : '';
 
   const midScalePart = isImage
