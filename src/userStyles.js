@@ -180,7 +180,7 @@ export function setRingsEnabled(chatId, enabled, profileId = getActiveProfileId(
 }
 
 export function getHookPosition(chatId, profileId = getActiveProfileId(chatId)) {
-  return getSetting(`style_hook_position_${styleKey(chatId, profileId)}`, 'between');
+  return getSetting(`style_hook_position_${styleKey(chatId, profileId)}`, 'top');
 }
 
 export function setHookPosition(chatId, position, profileId = getActiveProfileId(chatId)) {

@@ -48,7 +48,7 @@ test('profile isolation: old approvals, rejections, queue, saved preset, aliases
   selectProfile(uid,'');
   assert.equal(getPendingItems(10,uid,'')[0].id,pending.id);
   assert.equal(getUserStyleSummary(uid).backgroundPreset.id,'sunset');
-  assert.equal(getUserStyleSummary(uid).hookPosition,'between');
+  assert.equal(getUserStyleSummary(uid).hookPosition,'top');
   assert.equal(getUserStyleSummary(uid).backgroundBlurPct,0);
   assert.equal(getUserStyleSummary(uid,id).template,'triple_square');
   assert.equal(getUserStyleSummary(uid,id).hookPosition,'top');
@@ -148,7 +148,7 @@ test('Telegram profile setup, signed-in user only, stale cards and cross-profile
   await tap('style:setbg:parkour~p1');
   assert.equal(getUserStyleSummary(uid).backgroundPreset,null);
   await tap('style:hook:top:p1');
-  assert.equal(getUserStyleSummary(uid).hookPosition,'between');
+  assert.equal(getUserStyleSummary(uid).hookPosition,'top');
   await tap('pr:pick:ig:p1');
   assert.ok(buttons().includes('pr:reels~p1'));
   assert.ok(messages.at(-1).text.includes('Сакура'));

@@ -1,28 +1,28 @@
 // Use the same Japanese caption in the preview, the approval manifest and Upload-Post.
 const captions = {
   memes: [
-    '何度見ても、ここで笑ってしまう。',
-    'こういう瞬間って、つい誰かに見せたくなる。',
-    '笑いをこらえるの、難しすぎる。',
-    'まさかこんな展開になるとは。',
-    '気づいたらもう一回見てた。',
-    'なんだか元気が出る一場面。',
+    '何度見ても、ここで笑ってしまう。😂✨',
+    'こういう瞬間って、つい誰かに見せたくなる。🤭🔥',
+    '笑いをこらえるの、難しすぎる。🤣',
+    'まさかこんな展開になるとは。😳💥',
+    '気づいたらもう一回見てた。👀✨',
+    'なんだか元気が出る一場面。☀️😄',
   ],
   sketches: [
-    'こういう人、身近にいませんか？',
-    'このやりとり、どこかで見たことある。',
-    'この絶妙な間がたまらない。',
-    '笑っちゃうくらい、あるある。',
+    'こういう人、身近にいませんか？😅',
+    'このやりとり、どこかで見たことある。🤭✨',
+    'この絶妙な間がたまらない。😂🔥',
+    '笑っちゃうくらい、あるある。🙌😄',
   ],
   shock: [
-    '一瞬の出来事に思わず息をのんだ。',
-    '何が起きたのか、思わず見返した。',
-    'この先の展開、予想できましたか？',
+    '一瞬の出来事に思わず息をのんだ。😳⚡',
+    '何が起きたのか、思わず見返した。👀💥',
+    'この先の展開、予想できましたか？🤯🔥',
   ],
   movie: [
-    '何度でも見返したくなるワンシーン。',
-    'この場面、どの映画か分かりますか？',
-    '短い一場面なのに、続きが気になる。',
+    '何度でも見返したくなるワンシーン。🎬✨',
+    'この場面、どの映画か分かりますか？🍿🤔',
+    '短い一場面なのに、続きが気になる。🔥🎥',
   ],
 };
 
@@ -41,7 +41,7 @@ export function instagramCaption(item = {}) {
 
 export function safeInstagramCaption(value) {
   const text = String(value || '').trim();
-  return /[ぁ-んァ-ヶ]/u.test(text) && /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー々、。！？「」\s]+$/u.test(text)
+  return /[ぁ-んァ-ヶ]/u.test(text) && /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Extended_Pictographic}\uFE0F\u200Dー々、。！？「」\s]+$/u.test(text)
     ? text : instagramCaption();
 }
 
