@@ -927,5 +927,16 @@
     "template": "triple_circle",
     "enabled": true,
     "notes": "owner_preset (пачка 30.12 #2)"
+  },
+  {
+    "id": "ig_thanks_vera",
+    "type": "instagram",
+    "scope": "owner_preset",
+    "category": "memes",
+    "target": "https://www.instagram.com/thanks.vera/reels/",
+    "label": "@thanks.vera",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "owner_preset (пачка 30.12 #3)"
   }
 ]
