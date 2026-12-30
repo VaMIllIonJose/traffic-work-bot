@@ -821,7 +821,7 @@ if (getSetting('migration_reenable_all_ig_v1', '') !== '1') {
 if (getSetting('migration_audit_cleanup_dec2026', '') !== '1') {
   for (const id of [
     'ig_pryanik65', 'ig_naizkrug2', 'ig_bikspesel', 'ig_w4x_anything',
-    'ig_memodel0707', 'ig_chipatochipsi', 'ig_meme_sich', 'ig_armadillo_8577254',
+    'ig_memodel0707', 'ig_chipatochipsi', 'ig_meme_sich',
     'ig_pososatoo', 'ig_memmer777',
   ]) {
     db.prepare('UPDATE sources SET enabled = 0 WHERE id = ?').run(id);
