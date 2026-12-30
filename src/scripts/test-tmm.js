@@ -73,13 +73,15 @@ test('Telegram offline: clean cover, approval, album retry and exact version sel
   const {bot,waitForTmm,sendItemForModeration}=createTelegramBot();
   bot.botInfo={id:100,is_bot:true,first_name:'Test',username:'offline_bot'};
   const events=[],forms=[];
-  let failUpload=true;
+  let failUpload=true,cache=true;
   bot.api.config.use(async(_,method,payload)=>{
     events.push({method,...payload});
     if (method==='sendMediaGroup' && failUpload) {
       failUpload=false;
       throw new Error('test delivery failure');
     }
+    if (method==='sendVideo' && cache && payload.caption?.startsWith('TMM '))
+      return {ok:true,result:{message_id:4,video:{file_id:'saved-'+payload.caption[4]}}};
     return {ok:true,result:{message_id:4}};
   });
   t.mock.method(globalThis,'fetch',async(url,{body})=>{
@@ -118,7 +120,7 @@ test('Telegram offline: clean cover, approval, album retry and exact version sel
   const approved=getItemById(item.id);
   assert.equal(approved.status,'approved');
   assert.equal(events.filter(x=>x.method==='sendMediaGroup').length,1);
-  assert.ok(events.some(x=>x.text?.includes('Повтори получение')));
+  assert.equal(events.filter(x=>x.method==='sendVideo' && x.caption?.startsWith('TMM ')).length,3);
   const menu=events.at(-1).reply_markup.inline_keyboard;
   assert.deepEqual(menu[1].map(k=>k.text),['Открыть 1','Открыть 2','Открыть 3']);
   assert.ok(!menu.flat().some(k=>k.callback_data.startsWith('ap:')));
@@ -129,6 +131,11 @@ test('Telegram offline: clean cover, approval, album retry and exact version sel
   const albums=events.filter(x=>x.method==='sendMediaGroup');
   assert.equal(albums.length,2);
   assert.equal(albums[1].media.length,3);
+  assert.deepEqual(albums[1].media.map(v=>v.media),['saved-1','saved-2','saved-3']);
+  failUpload=true;
+  const beforeRetry=events.length;
+  await tap('mod:versions:'+item.id);
+  assert.deepEqual(events.slice(beforeRetry).filter(e=>e.method==='sendVideo').map(e=>e.video),['saved-1','saved-2','saved-3']);
   await tap('mod:mov:'+item.id);
   assert.match(events.at(-1).text,/Без гео/);
   await tap('mod:mov:'+item.id+':1:1');
@@ -171,6 +178,15 @@ test('Telegram offline: clean cover, approval, album retry and exact version sel
   }
   await tap(pub+':4');
   assert.equal(forms.length,3);
+  cache=false;
+  fs.unlinkSync(versions[1].path);
+  await tap('mod:versions:'+item.id);
+  assert.equal(events.at(-1).media[1].media,'saved-2');
+  db.exec("DELETE FROM settings WHERE key LIKE 'tmm_video_%'");
+  const partial=events.length;
+  await tap('mod:versions:'+item.id);
+  assert.equal(events.slice(partial).filter(e=>e.method==='sendVideo').length,2);
+  assert.match(events.at(-1).text,/2\/3.*Тизер/s);
   const other=path.join(dir,'other.mp4');
   fs.copyFileSync(input,other);
   const simple=make(other);

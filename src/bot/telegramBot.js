@@ -248,15 +248,72 @@ function movMenu(id,d,g) {
     '\n\nВыбери вариант для скачивания. MP4 останутся доступны. Публикации не будет.',reply_markup:kb};
 }
 
-async function sendTmmVideos(ctx, item) {
-  const files = approvedVersions(item);
-  if (files.length !== 3 || files.some(v => !fs.existsSync(v.path))) {
-    throw new Error('Не найдены три одобренных файла TMM');
+function tmmSources(ctx,item) {
+  return approvedVersions(item).map((file,i)=>{
+    const key='tmm_video_'+ctx.me.id+'_'+item.id+'_'+path.basename(path.dirname(file.path))+'_'+file.id;
+    const cached=getSetting(key,'');
+    const local=fs.statSync(file.path,{throwIfNoEntry:false})?.size>0;
+    return {...file,key,cached,local,caption:'TMM '+(i+1)+'/3 · '+file.label+' · #'+item.id};
+  });
+}
+
+function rememberTmm(file,msg) {
+  if (msg?.video?.file_id) {
+    try { setSetting(file.key,msg.video.file_id); }
+    catch { console.warn('[TMM] Не удалось сохранить file_id',file.id); }
   }
-  return ctx.api.sendMediaGroup(ctx.chat.id, files.map((v, index) => ({
-    type: 'video', media: new InputFile(v.path), supports_streaming: true,
-    width: 1080, height: 1920, caption: `TMM  ${index+1}/3  ·  ${v.label}  ·  #${item.id}`,
-  })));
+}
+
+async function sendOneTmm(ctx,file,keyboard) {
+  const send=media=>ctx.replyWithVideo(media,{supports_streaming:true,caption:file.caption,reply_markup:keyboard});
+  let msg;
+  if (file.cached) {
+    try { msg=await send(file.cached); }
+    catch(err) {
+      if (err.error_code!==400 || !file.local) throw err;
+      setSetting(file.key,'');
+    }
+  }
+  if (!msg) msg=await send(new InputFile(file.path));
+  rememberTmm(file,msg);
+}
+
+async function sendTmmVideos(ctx, item) {
+  const files=tmmSources(ctx,item);
+  const missing=files.filter(f=>!f.local && !f.cached);
+  const keyboard={reply_markup:tmmKeyboard(item.id)};
+  if (!missing.length) {
+    try {
+      const messages=await ctx.api.sendMediaGroup(ctx.chat.id, files.map(f=>({
+        type:'video',media:f.cached || new InputFile(f.path),supports_streaming:true,
+        width:1080,height:1920,caption:f.caption,
+      })));
+      files.forEach((f,i)=>rememberTmm(f,messages[i]));
+      return true;
+    } catch(err) {
+      console.warn('[TMM] album',item.id,err.error_code,err.description || err.name,files.map(f=>f.id));
+      if (err.parameters?.retry_after) {
+        await ctx.reply('Telegram ограничил отправку. Повтори через '+err.parameters.retry_after+' с.',keyboard);
+        return false;
+      }
+    }
+  }
+  const failed=[];
+  for (const file of files) {
+    if (missing.includes(file)) continue;
+    try { await sendOneTmm(ctx,file); }
+    catch(err) {
+      console.warn('[TMM] individual',item.id,file.id,err.error_code,err.description || err.name);
+      failed.push(file);
+    }
+  }
+  if (!missing.length && !failed.length) return true;
+  const labels=list=>list.map(f=>f.label).join(', ');
+  const report=['Ролик #'+item.id+' · доставлено '+(files.length-missing.length-failed.length)+'/3'];
+  if (missing.length) report.push('Нет сохранённой копии — '+labels(missing)+'.');
+  if (failed.length) report.push('Ошибка отправки — '+labels(failed)+'. Попробуй скачать MP4 отдельно.');
+  await ctx.reply(report.join('\n'),keyboard);
+  return false;
 }
 
 function buildMovieModerationKeyboard(itemId, chatId = '') {
@@ -907,7 +964,7 @@ export function createTelegramBot() {
       caption: buildItemCaption(approved, badge), parse_mode: 'HTML', reply_markup: keyboard,
     }).catch(() => ctx.reply(badge, {parse_mode: 'HTML', reply_markup: keyboard}).catch(() => {}));
     try {
-      await sendTmmVideos(ctx, approved);
+      if (!await sendTmmVideos(ctx, approved)) return;
       await ctx.reply('✅ Три видео выше. Скачивание ничего не публикует.', {reply_markup: keyboard}).catch(()=>{});
     } catch (error) {
       console.error('[TMM] Album upload failed', item.id, error.message.slice(0,200));
@@ -3051,15 +3108,13 @@ export function createTelegramBot() {
     }
     if (action === 'open') {
       const n=Number(parts[3]);
-      const file=approvedVersions(item)[n-1];
-      if (!file || !fs.existsSync(file.path)) return ctx.answerCallbackQuery({text:'Файл недоступен',show_alert:true});
+      const file=tmmSources(ctx,item)[n-1];
+      if (!file || (!file.local && !file.cached)) return ctx.answerCallbackQuery({text:'Файл недоступен',show_alert:true});
       await ctx.answerCallbackQuery({text:'Открываю версию '+n});
       const keyboard=new InlineKeyboard()
         .text('📥 Скачать MP4','mod:download:'+itemId+':'+n)
         .text('🚀 Выложить','ap:pub:'+itemId+':'+n+':opened');
-      return ctx.replyWithVideo(new InputFile(file.path),{
-        supports_streaming:true, caption:'#'+itemId+' · '+n+'/3 · '+file.label, reply_markup:keyboard
-      }).catch(()=>ctx.reply('Не удалось открыть видео. Можно скачать MP4 отдельно.',{
+      return sendOneTmm(ctx,file,keyboard).catch(()=>ctx.reply('Не удалось открыть видео. Можно скачать MP4 отдельно.',{
         reply_markup:new InlineKeyboard().text('📥 Скачать MP4','mod:download:'+itemId+':'+n)
       }));
     }
@@ -3073,7 +3128,11 @@ export function createTelegramBot() {
     if (action === 'versions') {
       if (!approvedVersions(item).length) return ctx.answerCallbackQuery({text:'Сначала одобри монтаж.'});
       await ctx.answerCallbackQuery({text:'Отправляю сохранённые версии…'});
-      await sendTmmVideos(ctx, item).catch(() => ctx.reply('Не удалось отправить альбом. Открой нужную версию отдельно.',{reply_markup:tmmKeyboard(itemId)}));
+      const delivery=sendTmmVideos(ctx,item)
+        .catch(()=>ctx.reply('Ошибка доставки. Открой нужную версию отдельно.',{reply_markup:tmmKeyboard(itemId)}))
+        .finally(()=>tmmJobs.delete(itemId));
+      tmmJobs.set(itemId,delivery);
+      await delivery;
       return;
     }
     if (item.status === 'rejected' || (['approve', 'single', 'reject'].includes(action) && item.status !== 'pending_mod')) {
