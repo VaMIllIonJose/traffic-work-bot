@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { Bot, InlineKeyboard, InputFile } from 'grammy';
 import { CONFIG, PATHS } from '../config.js';
 import { rerenderItem, formatCompactViews } from '../sources/collector.js';
+import { instagramPreview } from '../publisher/instagramCopy.js';
 import { setSetting } from '../db.js';
 
 async function main() {
@@ -44,7 +45,8 @@ async function main() {
     viewsStr +
     `🎨 Шаблон: <code>${updated.template_id}</code>\n` +
     (renderInfo.bannerPath ? `🏷 Баннер: <code>${renderInfo.bannerPath.split(/[\\/]/).pop()}</code>\n` : '') +
-    (updated.url ? `🔗 ${updated.url}` : '');
+    (updated.url ? `🔗 ${updated.url}\n` : '') +
+    instagramPreview(updated);
 
   await bot.api.sendVideo(CONFIG.adminChatId, new InputFile(updated.rendered_path), {
     caption,

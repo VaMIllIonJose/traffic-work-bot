@@ -440,8 +440,8 @@ export async function renderVideo({
 
   let composedLabel = 'comp';
 
-  // Clean frame 0 + smooth 0.25s fade-in ONLY for Playerok banner videos (@lampa.krugi / @chamel1x trick)
-  const playerokFadeAlpha = playerokDecision ? ',fade=t=in:st=0.05:d=0.25:alpha=1' : '';
+  // Frame 0 is the bare background. Switch every layer on together at frame 1.
+  const afterCover = ":enable='gt(n,0)'";
 
   if (tpl.mode === 'rounded_card') {
     const cw = makeEven(tpl.card?.width || 960);
@@ -467,8 +467,8 @@ export async function renderVideo({
       `[${srcLabel}]fps=${outFps}${trimFilter},scale=${cw}:${ch}:force_original_aspect_ratio=increase,crop=${cw}:${ch}${uniquifyFilter},format=rgba,setsar=1[card_raw]`
     );
     filters.push(`[${rrectMaskIdx}:v]format=gray,fps=${outFps},setsar=1[rmask]`);
-    filters.push(`[card_raw][rmask]alphamerge${playerokFadeAlpha}[card_rounded]`);
-    filters.push(`[bg][card_rounded]overlay=x=(W-w)/2:y=${cy}:shortest=1[${composedLabel}]`);
+    filters.push(`[card_raw][rmask]alphamerge[card_rounded]`);
+    filters.push(`[bg][card_rounded]overlay=x=(W-w)/2:y=${cy}:shortest=1${afterCover}[${composedLabel}]`);
   } else if (tpl.mode === 'sketch_clean') {
     // Full-screen 9:16 vertical sketch (presentation Niша #3 style):
     // Clean slight zoom (1.04x) + subtle color uniquification + OCR watermark blur + Playerok banner/midroll
@@ -508,8 +508,8 @@ export async function renderVideo({
       `[${srcLabel}]fps=${outFps}${trimFilter},scale=${topD}:${topD}:force_original_aspect_ratio=increase,crop=${topD}:${topD}${uniquifyFilter},format=rgba,setsar=1[top_sq]`
     );
     filters.push(`[${topMaskIdx}:v]format=gray,fps=${outFps},setsar=1[tmask]`);
-    filters.push(`[top_sq][tmask]alphamerge${playerokFadeAlpha}[top_circle]`);
-    filters.push(`[bg][top_circle]overlay=x=(W-w)/2:y=${topY}:shortest=1[stage1]`);
+    filters.push(`[top_sq][tmask]alphamerge[top_circle]`);
+    filters.push(`[bg][top_circle]overlay=x=(W-w)/2:y=${topY}:shortest=1${afterCover}[stage1]`);
 
     // 3. Compact semi-transparent bottom rings (@lampa.krugi style: black keyed out, background shines through!)
     if (secIdx !== null) {
@@ -517,8 +517,8 @@ export async function renderVideo({
         `[${secIdx}:v]fps=${outFps},scale=${botD}:${botD}:force_original_aspect_ratio=increase,crop=${botD}:${botD},eq=saturation=0.70,format=rgba,colorkey=0x000000:0.20:0.12,colorchannelmixer=aa=0.80,setsar=1[bot_sq]`
       );
       filters.push(`[${botMaskIdx}:v]format=gray,fps=${outFps},setsar=1[bmask]`);
-      filters.push(`[bot_sq][bmask]alphamerge${playerokFadeAlpha}[bot_circle]`);
-      filters.push(`[stage1][bot_circle]overlay=x=(W-w)/2:y=${botY}:shortest=1[${composedLabel}]`);
+      filters.push(`[bot_sq][bmask]alphamerge[bot_circle]`);
+      filters.push(`[stage1][bot_circle]overlay=x=(W-w)/2:y=${botY}:shortest=1${afterCover}[${composedLabel}]`);
     } else {
       filters.push(`[stage1]copy[${composedLabel}]`);
     }
@@ -546,7 +546,7 @@ export async function renderVideo({
       filters.push(
         `[${reactMasterIdx}:v]fps=${outFps},scale=${outW}:${topH}:force_original_aspect_ratio=increase,crop=${outW}:${topH},tpad=stop_mode=clone:stop_duration=30,setsar=1[top_react]`
       );
-      filters.push(`[bg][top_react]overlay=x=0:y=0:shortest=1[stage_react]`);
+      filters.push(`[bg][top_react]overlay=x=0:y=0:shortest=1${afterCover}[stage_react]`);
     } else {
       filters.push(`[bg]copy[stage_react]`);
     }
@@ -562,16 +562,16 @@ export async function renderVideo({
       `[${srcLabel}]fps=${outFps}${trimFilter},scale=${topD}:${topD}:force_original_aspect_ratio=increase,crop=${topD}:${topD}${uniquifyFilter},format=rgba,setsar=1[top_sq]`
     );
     filters.push(`[${topMaskIdx}:v]format=gray,fps=${outFps},setsar=1[tmask]`);
-    filters.push(`[top_sq][tmask]alphamerge${playerokFadeAlpha}[top_circle]`);
-    filters.push(`[stage_react][top_circle]overlay=x=(W-w)/2:y=${topY}:shortest=1[stage1]`);
+    filters.push(`[top_sq][tmask]alphamerge[top_circle]`);
+    filters.push(`[stage_react][top_circle]overlay=x=(W-w)/2:y=${topY}:shortest=1${afterCover}[stage1]`);
 
     if (secIdx !== null) {
       filters.push(
         `[${secIdx}:v]fps=${outFps},scale=${botD}:${botD}:force_original_aspect_ratio=increase,crop=${botD}:${botD},eq=saturation=0.70,format=rgba,colorkey=0x000000:0.20:0.12,colorchannelmixer=aa=0.80,setsar=1[bot_sq]`
       );
       filters.push(`[${botMaskIdx}:v]format=gray,fps=${outFps},setsar=1[bmask]`);
-      filters.push(`[bot_sq][bmask]alphamerge${playerokFadeAlpha}[bot_circle]`);
-      filters.push(`[stage1][bot_circle]overlay=x=(W-w)/2:y=${botY}:shortest=1[${composedLabel}]`);
+      filters.push(`[bot_sq][bmask]alphamerge[bot_circle]`);
+      filters.push(`[stage1][bot_circle]overlay=x=(W-w)/2:y=${botY}:shortest=1${afterCover}[${composedLabel}]`);
     } else {
       filters.push(`[stage1]copy[${composedLabel}]`);
     }
@@ -623,7 +623,7 @@ export async function renderVideo({
       `[fg_raw]scale=w=${maxW}:h=${maxH}:force_original_aspect_ratio=decrease${uniquifyFilter},setsar=1[fg]`
     );
     filters.push(
-      `[bg][fg]overlay=x=(W-w)/2:y=${boxY}+(${maxH}-h)/2[${composedLabel}]`
+      `[bg][fg]overlay=x=(W-w)/2:y=${boxY}+(${maxH}-h)/2${afterCover}[${composedLabel}]`
     );
   } else if (tpl.mode === 'square_cut') {
     const boxSize = makeEven(tpl.videoBox?.size || 980);
@@ -641,7 +641,7 @@ export async function renderVideo({
     filters.push(
       `[${srcLabel}]fps=${outFps},crop=${cropW}:${cropH}:${cropX}:${cropY},scale=${boxSize}:${boxSize}${uniquifyFilter},setsar=1[fg]`
     );
-    filters.push(`[bg][fg]overlay=x=(W-w)/2:y=${boxY}:shortest=1[${composedLabel}]`);
+    filters.push(`[bg][fg]overlay=x=(W-w)/2:y=${boxY}:shortest=1${afterCover}[${composedLabel}]`);
   } else if (tpl.mode === 'circle_cut') {
     const diameter = makeEven(tpl.videoBox?.diameter || 900);
     const boxY = Math.round(tpl.videoBox?.y ?? 320);
@@ -660,11 +660,11 @@ export async function renderVideo({
     );
     filters.push(`[${maskIdx}:v]format=gray,fps=${outFps},setsar=1[cmask]`);
     filters.push(`[fg_sq][cmask]alphamerge[fg_circle]`);
-    filters.push(`[bg][fg_circle]overlay=x=(W-w)/2:y=${boxY}:shortest=1[${composedLabel}]`);
+    filters.push(`[bg][fg_circle]overlay=x=(W-w)/2:y=${boxY}:shortest=1${afterCover}[${composedLabel}]`);
   } else if (tpl.mode === 'cover_banner') {
     const cover = tpl.coverZone || {};
     const coverStep = cover.enabled
-      ? `,drawbox=x=0:y=${Math.round(cover.y ?? 1480)}:w=${outW}:h=${Math.round(cover.height ?? 440)}:color=${cover.color || '0x0B0F1A@0.96'}:t=fill`
+      ? `,drawbox=x=0:y=${Math.round(cover.y ?? 1480)}:w=${outW}:h=${Math.round(cover.height ?? 440)}:color=${cover.color || '0x0B0F1A@0.96'}:t=fill${afterCover}`
       : '';
 
     filters.push(
@@ -688,7 +688,7 @@ export async function renderVideo({
       `[${srcLabel}]fps=${outFps},scale=w=${maxW}:h=${maxH}:force_original_aspect_ratio=decrease${uniquifyFilter},setsar=1[fg]`
     );
     filters.push(
-      `[bg][fg]overlay=x=(W-w)/2:y=${boxY}+(${maxH}-h)/2:shortest=1[${composedLabel}]`
+      `[bg][fg]overlay=x=(W-w)/2:y=${boxY}+(${maxH}-h)/2:shortest=1${afterCover}[${composedLabel}]`
     );
   }
 
@@ -716,8 +716,10 @@ export async function renderVideo({
         baseY = hookLines.length > 1 ? 1344 : 1372;
       } else if (above) {
         fontSize = hookLines.length > 1 ? 52 : 64;
-        lineStep = 62;
-        baseY = (hookLines.length > 1 ? 110 : 166) - (standardLayout ? 28 : 0);
+        lineStep = 60;
+        baseY = standardLayout
+          ? (hookLines.length > 1 ? 26 : 80)
+          : (hookLines.length > 1 ? 110 : 166);
       } else if (supportsPosition) {
         fontSize = hookLines.length > 1 ? 54 : 62;
         lineStep = 64;
@@ -735,9 +737,6 @@ export async function renderVideo({
           width + (/[ШЩЮЖФЫМДW@%]/iu.test(c) ? 1.22 : /[ .,!il]/.test(c) ? 0.4 : 0.88), 0)));
         fontSize = Math.min(fontSize, Math.floor(outW * 0.87 / longest));
       }
-      const alphaExpr = playerokDecision
-        ? `:alpha='if(lt(t\\,0.05)\\,0\\,if(lt(t\\,0.30)\\,(t-0.05)/0.25\\,1))'`
-        : '';
       const drawChain = hookLines
         .slice(0, 2)
         .map((line, idx) => {
@@ -746,7 +745,7 @@ export async function renderVideo({
           textFiles.push({ file, line });
           const textPath = file.replace(/\\/g, '/').replace(/:/g, '\\:');
           const yPos = baseY + idx * lineStep;
-          return `drawtext=fontfile='${fontPath}':expansion=none:textfile='${textPath}':fontcolor=#FFE84A:fontsize=${fontSize}:borderw=7:bordercolor=black:shadowx=3:shadowy=4:shadowcolor=black@0.75:x=(w-text_w)/2:y=${yPos}${alphaExpr}`;
+          return `drawtext=fontfile='${fontPath}':expansion=none:textfile='${textPath}':fontcolor=#FFE84A:fontsize=${fontSize}:borderw=7:bordercolor=black:shadowx=3:shadowy=4:shadowcolor=black@0.75:x=(w-text_w)/2:y=${yPos}${afterCover}`;
         })
         .join(',');
       // setpts=PTS-STARTPTS guarantees t starts at 0.0 even when bg had -ss 2.0 + -stream_loop -1!
@@ -762,7 +761,7 @@ export async function renderVideo({
     const shortestFlag = isAnimatedAsset(bannerPath) ? ':shortest=1' : '';
 
     filters.push(`[${bannerIdx}:v]scale=${scaleBanner},setsar=1[bnr]`);
-    filters.push(`[${finalVideoLabel}][bnr]overlay=x=(W-w)/2:y=${bannerY}${shortestFlag}[vout]`);
+    filters.push(`[${finalVideoLabel}][bnr]overlay=x=(W-w)/2:y=${bannerY}${shortestFlag}${afterCover}[vout]`);
     finalVideoLabel = 'vout';
   }
 
@@ -837,7 +836,7 @@ export async function renderVideo({
             bannerWidth: tpl.playerokStandardWidth ?? 780,
             bannerY: above ? 1180 : tpl.playerokStandardY ?? 85,
             slotHeight: supportsPosition ? (above ? 330 : 340) : null,
-            fadeIn: true,
+            fadeIn: false,
           }),
           outW,
           outH,

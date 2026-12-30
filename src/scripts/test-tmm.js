@@ -1,0 +1,142 @@
+import {test,after} from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import os from 'node:os';
+import fs from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {CONFIG, PATHS} from '../config.js';
+import {probeVideo} from '../video/probe.js';
+import {tmmLayout,tmmOverlay,tmmContact} from '../video/tmm.js';
+
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),'tmm-qa-'));
+Object.assign(PATHS,{dbFile:':memory:',data:dir,approved:dir,rendered:dir,sourcesFile:path.join(dir,'no-sources.json')});
+for (const name of ['GEMINI_API_KEY','GEMINI_API_KEYS','OPENROUTER_API_KEY','GROQ_API_KEY']) delete process.env[name];
+Object.assign(CONFIG,{adminChatId:'801',telegramBotToken:'801:offline',ffmpegPreset:'ultrafast'});
+const {default:db,createItem,getItemById,setSetting,saveProfileName,selectProfile}=await import('../db.js');
+const {getTmmEnabled}=await import('../userStyles.js');
+const {approvedVersions}=await import('../publisher/interface.js');
+const {createTelegramBot}=await import('../bot/telegramBot.js');
+const {renderVideo}=await import('../video/renderer.js');
+after(()=>{db.close();fs.rmSync(dir,{recursive:true,force:true});});
+
+test('CTA geometry leaves both circle layouts clear',()=>{
+  for(const template of ['triple_circle','triple_square']){
+    for(const top of [true,false]){
+      for(const playerokLayout of [true,false]){
+        const actualOffer = playerokLayout ? 'standard':'midroll';
+        const options={hookPosition:top?'top':'between',actualOffer,playerokLayout};
+        const {y,h=144}=tmmLayout(template,options);
+        const circleY=playerokLayout?(top?162:524):(top?260:340);
+        assert.ok(y+h<=circleY || y>=circleY+920);
+        assert.ok(y+h <= (playerokLayout?1920:top?1510:1445));
+        const ass=tmmOverlay({duration:12,variant:0,template,options});
+        assert.ok(ass.includes(tmmContact()));
+        assert.ok(!ass.includes('ТГ'));
+      }
+    }
+  }
+});
+
+function checkOpening(file, banner) {
+  const raw=execFileSync(CONFIG.ffmpegBin,['-v','error','-i',file,'-an','-frames:v','32',
+    '-vf','scale=108:192,format=rgb24','-f','rawvideo','-'],{maxBuffer:4*1024*1024});
+  const size=108*192*3;
+  assert.equal(raw.length,size*32);
+  // With a uniform background, even a small hook or stray ring would change frame zero.
+  for(let i=3;i<size;i++) assert.ok(Math.abs(raw[i]-raw[i%3])<10,'overlay leaked onto cover');
+  for(let n=1;n<32;n++) {
+    const center=n*size+(75*108+54)*3;
+    assert.ok(raw[center]>raw[center+2]+50,'missing foreground at frame '+n);
+  }
+  if(banner) {
+    const strip=raw.subarray(size+118*108*3,size+158*108*3);
+    assert.ok(strip.filter((x,i)=>i%3===0 && x>80).length>300,'Playerok missing on second frame');
+  }
+}
+
+async function fixture() {
+  const source=path.join(dir,'red.mp4'), bg=path.join(dir,'bg.png');
+  execFileSync(CONFIG.ffmpegBin,['-v','error','-f','lavfi','-i','color=c=red:s=360x360:r=30:d=3',
+    '-f','lavfi','-i','sine=frequency=300:duration=3','-c:v','libx264','-preset','ultrafast','-c:a','aac',source]);
+  execFileSync(CONFIG.ffmpegBin,['-v','error','-f','lavfi','-i','color=c=blue:s=360x640','-frames:v','1',bg]);
+  for(const [templateId,offerMode] of [['triple_square','none'],['triple_circle','playerok_standard']]) {
+    const outputPath=path.join(dir,templateId+'.mp4');
+    await renderVideo({inputPath:source,outputPath,templateId,offerMode,backgroundOverride:bg,
+      ringsEnabled:true,hookPosition:'top',blurPreset:'none',cropRegion:'trim0',caption:'Тест кадра'});
+    checkOpening(outputPath,offerMode!=='none');
+  }
+  return path.join(dir,'triple_circle.mp4');
+}
+
+test('Telegram offline: clean cover, approval, album retry and exact version selection',async t=>{
+  const uid='801',chat={id:801,type:'private',first_name:'Test'};
+  const {bot,waitForTmm}=createTelegramBot();
+  bot.botInfo={id:100,is_bot:true,first_name:'Test',username:'offline_bot'};
+  const events=[],forms=[];
+  let failUpload=true;
+  bot.api.config.use(async(_,method,payload)=>{
+    events.push({method,...payload});
+    if (method==='sendMediaGroup' && failUpload) {
+      failUpload=false;
+      throw new Error('test delivery failure');
+    }
+    return {ok:true,result:{message_id:4}};
+  });
+  t.mock.method(globalThis,'fetch',async(url,{body})=>{
+    assert.equal(url,'https://api.upload-post.com/api/upload');
+    forms.push(body);
+    return Response.json({success:true});
+  });
+  let seq=0;
+  const tap=(data,who=chat)=>bot.handleUpdate({update_id:++seq,callback_query:{id:String(seq),data,chat_instance:'qa',
+    from:{...who,is_bot:false},message:{message_id:5,date:1,chat:who,from:bot.botInfo}}});
+  await tap('style:tmm:off~main');
+  assert.equal(getTmmEnabled(uid),false);
+  saveProfileName(uid,'Second',true);
+  assert.equal(getTmmEnabled(uid),true);
+  selectProfile(uid,'');
+  await tap('style:tmm:on~main');
+  assert.equal(getTmmEnabled(uid),true);
+  const input=await fixture();
+  const make=path=>createItem({sourceId:'local',assignedTo:uid,externalId:path,renderedPath:path,templateId:'triple_circle',
+      renderOptions:{tmm:true,hookPosition:'top',playerokLayout:true,actualOffer:'standard'}});
+  const item=make(input);
+  setSetting('autopost_cfg_'+uid,JSON.stringify({profile:'offline',apiKey:'offline',platforms:['instagram']}));
+  const pub='ap:pub:'+item.id;
+  await tap(pub);
+  assert.equal(forms.length,0);
+  await tap('mod:approve:'+item.id);
+  await tap('mod:approve:'+item.id);
+  await tap('mod:reject:'+item.id);
+  await waitForTmm(item.id);
+  const approved=getItemById(item.id);
+  assert.equal(approved.status,'approved');
+  assert.equal(events.filter(x=>x.method==='sendMediaGroup').length,1);
+  assert.ok(events.some(x=>x.text?.includes('Повтори получение')));
+  await tap('mod:versions:'+item.id);
+  const albums=events.filter(x=>x.method==='sendMediaGroup');
+  assert.equal(albums.length,2);
+  assert.equal(albums[1].media.length,3);
+  assert.equal(forms.length,0);
+  const versions=approvedVersions(approved);
+  const metadata=JSON.parse(fs.readFileSync(path.join(dir,'video_00001_triple_circle.json'),'utf8'));
+  assert.equal(metadata.tmm.versions.length,3);
+  for(const [i,v] of versions.entries()){
+    const data=await probeVideo(v.path);
+    checkOpening(v.path,true);
+    assert.equal(data.hasAudio,true);
+    assert.equal(data.width,1080);
+    assert.equal(data.height,1920);
+    if(i>0)assert.ok(data.duration>3.5);
+    assert.equal(metadata.tmm.versions[i].file,path.relative(dir,v.path).replaceAll('\\','/'));
+    await tap(pub+':'+(i+1));
+    assert.equal(forms[i].get('video').name,v.id+'.mp4');
+    assert.doesNotMatch(forms[i].get('instagram_title'),/[а-яё]/iu);
+  }
+  await tap(pub+':4');
+  assert.equal(forms.length,3);
+  const bad=make(path.join(dir,'missing.mp4'));
+  await tap('mod:approve:'+bad.id);
+  await waitForTmm(bad.id);
+  assert.equal(getItemById(bad.id).status,'pending_mod');
+});

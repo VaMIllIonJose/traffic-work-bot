@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { Bot, InputFile } from 'grammy';
 import { CONFIG, PATHS } from '../config.js';
 import { claimViralVideosForUser, formatCompactViews } from '../sources/collector.js';
+import { instagramPreview } from '../publisher/instagramCopy.js';
 
 const HOOK_CAPTIONS = [
   'Было такое? 😂 Отправь тому, кто узнал себя 👇',
@@ -23,7 +24,6 @@ function escapeHtml(str) {
 async function sendVideoToTelegram(bot, item, renderInfo = {}) {
   const hook = HOOK_CAPTIONS[Math.floor(Math.random() * HOOK_CAPTIONS.length)];
   const ttText = `${hook}\n#приколы #жиза #юмор #мемы #реки`;
-  const igText = `${hook}\n\n#приколы #жиза #юмор #мемы #reels`;
   const viewsStr = item.views ? `🔥 Просмотров у оригинала: <b>${formatCompactViews(item.views)}</b>\n` : '';
   const bannerName = renderInfo?.bannerPath
     ? path.basename(renderInfo.bannerPath)
@@ -38,8 +38,7 @@ async function sendVideoToTelegram(bot, item, renderInfo = {}) {
     (bannerName ? ` | 🏷 <code>${escapeHtml(bannerName)}</code>` : '') +
     `\n\n<b>🎵 Описание для TikTok (тапни чтобы скопировать):</b>\n` +
     `<code>${escapeHtml(ttText)}</code>\n\n` +
-    `<b>📸 Описание для Reels (тапни чтобы скопировать):</b>\n` +
-    `<code>${escapeHtml(igText)}</code>`;
+    instagramPreview(item);
 
   await bot.api.sendVideo(CONFIG.adminChatId, new InputFile(item.rendered_path), {
     caption,

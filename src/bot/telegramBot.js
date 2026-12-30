@@ -38,6 +38,7 @@ import {
   getUserStyleSummary,
   setHookPosition,
   setRingsEnabled,
+  setTmmEnabled,
   getUserTemplate,
   saveUserAsset,
   setUserBackgroundBlur,
@@ -56,7 +57,9 @@ import {
   searchAndIngestTikTok,
   searchAndIngestYoutubeShorts,
 } from '../sources/collector.js';
-import { approveAndStageForPublish } from '../publisher/interface.js';
+import { approveAndStageForPublish, approvedVersions, usesTmm } from '../publisher/interface.js';
+import { tmmContact } from '../video/tmm.js';
+import { instagramCaption, instagramPreview, TMM_COMMENT } from '../publisher/instagramCopy.js';
 import { pickForDonor, recordDonorDecision, pausedDonors } from './instagramDonor.js';
 import { showProfiles, showProfileStart, showReplays, positionLabel } from './profileMenu.js';
 import {
@@ -188,14 +191,15 @@ function escapeHtml(str) {
 
 import { probeVideo } from '../video/probe.js';
 function buildModerationKeyboard(itemId) {
+  const item = getItemById(itemId);
+  if (approvedVersions(item).length) return tmmKeyboard(itemId);
   const kb = new InlineKeyboard()
-    .text('✅ Одобрить', `mod:approve:${itemId}`)
+    .text(usesTmm(item) ? '✅ Одобрить · 3 версии' : '✅ Одобрить', `mod:approve:${itemId}`)
     .text('🗑 Пропустить', `mod:reject:${itemId}`)
     .row()
     .text('⬜ Квадрат', `mod:rerender:${itemId}:triple_square`)
     .text('⚪ Круг', `mod:rerender:${itemId}:triple_circle`)
     .text('🤣 Реакция YT', `mod:ytwiz:${itemId}`);
-  const item = getItemById(itemId);
   const options = JSON.parse(item?.render_options || '{}');
   if (!['none', 'youtube_banner'].includes(options.offerMode)) {
     kb.row()
@@ -203,8 +207,27 @@ function buildModerationKeyboard(itemId) {
       .text('🏷 Баннер на всё видео', `mod:offer:${itemId}:playerok_standard`);
   }
   kb.row().text('🛠 Исправить', `mod:fix:${itemId}`);
-  kb.row().text('🚀 Выложить (Автопостинг)', `ap:pub:${itemId}`);
+  if (!usesTmm(item)) kb.row().text('🚀 Выложить (Автопостинг)', `ap:pub:${itemId}`);
   return kb;
+}
+
+function tmmKeyboard(id) {
+  return new InlineKeyboard()
+    .text('📥 Получить 3 версии ещё раз', 'mod:versions:' + id).row()
+    .text('🚀 Выложить 1', 'ap:pub:' + id + ':1')
+    .text('🚀 Выложить 2', 'ap:pub:' + id + ':2')
+    .text('🚀 Выложить 3', 'ap:pub:' + id + ':3');
+}
+
+async function sendTmmVideos(ctx, item) {
+  const files = approvedVersions(item);
+  if (files.length !== 3 || files.some(v => !fs.existsSync(v.path))) {
+    throw new Error('Не найдены три одобренных файла TMM');
+  }
+  await ctx.api.sendMediaGroup(ctx.chat.id, files.map((v, index) => ({
+    type: 'video', media: new InputFile(v.path), supports_streaming: true,
+    width: 1080, height: 1920, caption: `TMM  ${index+1}/3  ·  ${v.label}  ·  #${item.id}`,
+  })));
 }
 
 function buildMovieModerationKeyboard(itemId, chatId = '') {
@@ -274,8 +297,10 @@ function bindPreset(chatId, keyboard) {
   return keyboard;
 }
 
-function buildStyleMenuKeyboard(ringsEnabled) {
+function buildStyleMenuKeyboard(ringsEnabled, tmmEnabled) {
   return new InlineKeyboard()
+    .text(tmmEnabled ? '✈️ Отключить 3 версии TMM' : '✈️ Включить 3 версии TMM',
+      tmmEnabled ? 'style:tmm:off' : 'style:tmm:on').row()
     .text(ringsEnabled ? '🌀 Выключить кольца' : '🌀 Включить кольца', ringsEnabled ? 'style:rings:off' : 'style:rings:on').row()
     .text('💬 Расположение надписи', 'style:position').row()
     .text('🖼 Выбрать фон (10 готовых + свой)', 'style:bgmenu')
@@ -392,30 +417,6 @@ const TT_HASHTAG_PACKS = [
   '#фейл #приколы #угарно #жизненно #реки',
 ];
 
-const IG_HASHTAG_PACKS = [
-  '#приколы #юмор #жиза #мемы #reels',
-  '#угар #мемыдня #прикол #смех #reels',
-  '#смешныевидео #жизненно #юмор #рилс #reels',
-  '#мем #позитив #приколы #рилсы #reels',
-  '#жиза #смешно #угар #мемы #reels',
-  '#приколыдня #фейл #юмор #мемы #reels',
-];
-
-const JP_WHITEWASH_CAPTIONS = [
-  '朝一番の澄んだ空気を吸い込むと、新しいアイデアが自然と浮かんでくる気がする。🌅✨',
-  '日常の小さな瞬間が、いちばん心を軽くしてくれる。✨',
-  '今日もゆるく楽しく、笑顔でいこう。🌤️✨',
-  'ちょっとした息抜きに、くすっと笑える時間を。☕✨',
-  '午後のやわらかな光の中で、少しだけ深呼吸してみよう。🍃✨',
-  '何気ない一日の中にも、小さな幸せはちゃんと隠れている。🌸✨',
-  '忙しい毎日だからこそ、肩の力を抜く時間が大切だね。🍵✨',
-  'きれいな空を見上げると、気持ちまでスッと晴れてくる。☁️✨',
-  '今日もマイペースに、いいリズムで過ごせますように。🎶✨',
-  '夕暮れの静かな時間が、一日の疲れをやさしく包んでくれる。🌇✨',
-  'ほんの少しのユーモアが、毎日をもっと明るくしてくれる。✨',
-  'コーヒーを片手に、ほっとひと息つける瞬間が好き。☕🌿',
-];
-
 function pickDeterministic(list, seed) {
   const idx = Math.abs(Number(seed) || 0) % list.length;
   return list[idx];
@@ -428,6 +429,12 @@ function resolveHookPool(sourceId = '') {
     return RU_POST_HOOKS_SKETCHES;
   }
   return RU_POST_HOOKS_MEMES;
+}
+
+function tiktokCaption(item) {
+  const hook = pickDeterministic(resolveHookPool(item.source_id), item.id);
+  const tags = pickDeterministic(TT_HASHTAG_PACKS, item.id * 7 + 3);
+  return `${hook}\n${tags}`;
 }
 
 function buildItemCaption(item, badge = '') {
@@ -459,6 +466,9 @@ function buildItemCaption(item, badge = '') {
   if (item.url) {
     lines.push(`Оригинал: ${escapeHtml(item.url)}`);
   }
+  if (usesTmm(item) && item.status === 'pending_mod') {
+    lines.push(`✈️ После одобрения — три версии с приглашением написать ${escapeHtml(tmmContact())}`);
+  }
 
   const isMovie = String(item.template_id || '').startsWith('movie_banner');
   if (isMovie) {
@@ -470,26 +480,14 @@ function buildItemCaption(item, badge = '') {
     lines.push('');
     lines.push(`<b>🎬 Название (тапни — скопируется):</b>`);
     lines.push(`<code>${escapeHtml(copy.postTitle)}</code>`);
-    lines.push(`<b>📝 Описание по фильму (TikTok / Reels):</b>`);
+    lines.push('<b>📝 Описание для TikTok</b>');
     lines.push(`<code>${escapeHtml(copy.postDesc)}</code>`);
-    return lines.join('\n');
+  } else {
+    lines.push('');
+    lines.push('<b>🎵 Описание для TikTok</b>');
+    lines.push(`<code>${escapeHtml(tiktokCaption(item))}</code>`);
   }
-
-  const hookPool = resolveHookPool(item.source_id);
-  const hook = pickDeterministic(hookPool, item.id);
-  const ttTags = pickDeterministic(TT_HASHTAG_PACKS, item.id * 7 + 3);
-  const igTags = pickDeterministic(IG_HASHTAG_PACKS, item.id * 5 + 2);
-  const jp = pickDeterministic(JP_WHITEWASH_CAPTIONS, item.id * 3 + 1);
-  const ttDesc = `${hook}\n${ttTags}`;
-  const igRuDesc = `${hook}\n\n${igTags}`;
-
-  lines.push('');
-  lines.push(`<b>🎵 TikTok (тапни — скопируется):</b>`);
-  lines.push(`<code>${escapeHtml(ttDesc)}</code>`);
-  lines.push(`<b>📸 Reels RU:</b>`);
-  lines.push(`<code>${escapeHtml(igRuDesc)}</code>`);
-  lines.push(`<b>🇯🇵 Reels (белый JP):</b>`);
-  lines.push(`<code>${escapeHtml(jp)}</code>`);
+  lines.push(instagramPreview(item));
 
   return lines.join('\n');
 }
@@ -511,6 +509,7 @@ export function createTelegramBot() {
       .catch(() => {});
   });
   const activeRuns = new Map(); // chatId -> { stop: boolean }
+  const tmmJobs = new Map(); // item id -> promise, while the album is being rendered and delivered
   const lastPickupParams = new Map(); // chatId -> last source/template/offer options for auto-next on reject
   const pendingUploads = new Map(); // chatId -> 'bg' | 'banner'
   const pendingCustomBannerRun = new Map(); // chatId -> { srcKey, tplId, offerMode }
@@ -542,7 +541,7 @@ export function createTelegramBot() {
     const hasIg = cfg.platforms.includes('instagram');
     const hasTt = cfg.platforms.includes('tiktok');
 
-    const igCapLabel = cfg.igCaptionMode === 'ru' ? '🇷🇺 Reels RU' : '🇯🇵 Белая JP';
+    const commentMode = cfg.igTmmComment ? 'включён' : 'выключен';
 
     const text =
       `🤖 <b>Личный Автопостинг (Upload-Post)</b>\n` +
@@ -550,7 +549,9 @@ export function createTelegramBot() {
       `• 🔑 API-ключ: <b>${hasKey ? '✅ Подключён' : '❌ Не задан'}</b>\n` +
       `• 👤 Профиль Upload-Post: <code>${escapeHtml(prof)}</code>\n` +
       `• 📡 Площадки: <b>${cfg.platforms.map((p) => p.toUpperCase()).join(', ') || 'не выбраны'}</b>\n` +
-      `• ✍️ Подпись для Instagram: <b>${igCapLabel}</b>\n\n` +
+      '• 🇯🇵 Описание Instagram только на японском.\n' +
+      `• 💬 Первый комментарий TMM в Instagram <b>${commentMode}</b>\n` +
+      `<code>${escapeHtml(TMM_COMMENT)}</code>\n\n` +
       `После настройки жми <b>«🚀 Выложить (Автопостинг)»</b> под любым готовым роликом — для каждой площадки подставится её правильное описание!`;
 
     const kb = new InlineKeyboard()
@@ -561,7 +562,8 @@ export function createTelegramBot() {
       .text(`${hasIg ? '✅' : '⬜'} Instagram`, 'ap:plat:instagram')
       .text(`${hasTt ? '✅' : '⬜'} TikTok`, 'ap:plat:tiktok')
       .row()
-      .text(`✍️ Подпись IG: ${igCapLabel}`, 'ap:igcap');
+      .text(cfg.igTmmComment ? '💬 Отключить комментарий TMM в IG' : '💬 Включить комментарий TMM в IG',
+        cfg.igTmmComment ? 'ap:tmm:off' : 'ap:tmm:on');
 
     return { text, reply_markup: kb };
   }
@@ -851,6 +853,39 @@ export function createTelegramBot() {
     }
   }
 
+  async function approveTmm(ctx, item, chatId) {
+    let approved;
+    try {
+      approved = await runSerializedRender(async () => {
+        const fresh = getItemById(item.id);
+        if (fresh?.status !== 'pending_mod' || fresh.rendered_path !== item.rendered_path) {
+          throw new Error('Предпросмотр уже изменился');
+        }
+        return approveAndStageForPublish(fresh);
+      });
+    } catch (error) {
+      console.error('[TMM] Render failed', item.id, error.message.slice(-450));
+      await ctx.reply(`Не удалось собрать три версии #${item.id}. Черновик сохранён. Нажми «Одобрить» ещё раз.`);
+      return;
+    }
+
+    const donor = recordDonorDecision(chatId, approved, 'approve');
+    const keyboard = tmmKeyboard(item.id);
+    const badge = '✅ <b>TMM · Секретный пресет</b>\n1 — классика, 2 — тизер, 3 — повтор' +
+      (donor ? '\n' + donor.message : '');
+    await ctx.editMessageCaption({
+      caption: buildItemCaption(approved, badge), parse_mode: 'HTML', reply_markup: keyboard,
+    }).catch(() => ctx.reply(badge, {parse_mode: 'HTML', reply_markup: keyboard}).catch(() => {}));
+    try {
+      await sendTmmVideos(ctx, approved);
+    } catch (error) {
+      console.error('[TMM] Album upload failed', item.id, error.message.slice(0,200));
+      await ctx.reply(`Три файла #${item.id} сохранены. Повтори получение без нового монтажа.`, {reply_markup: keyboard});
+      return;
+    }
+    if (donor) continuePickup(ctx, donor.options);
+  }
+
   // A tap can arrive while the previous run is still updating its progress message.
   function continuePickup(ctx, options) {
     const start = () => runViralPickup(ctx, options).catch(err => {
@@ -918,6 +953,10 @@ export function createTelegramBot() {
       ...(donors.length ? ['📸 Личные доноры · ' + escapeHtml(donors.join(', '))] : []),
       `💬 ${positionLabel(summary.hookPosition)}. Текст генерируется под ролик.`,
       `🌀 Кольца <b>${summary.ringsEnabled ? 'включены' : 'выключены'}</b>`,
+      summary.tmmEnabled
+        ? `✈️ TMM · после одобрения придут три монтажа с контактом ${escapeHtml(tmmContact())}`
+        : '✈️ TMM выключен. Один монтаж без приглашения.',
+      'Изменение применяется к новым сборкам. Фильмы и шаблоны с реакцией YouTube без TMM.',
       '',
       `• Шаблон по умолчанию: <code>${escapeHtml(summary.template || 'Авто (по источнику)')}</code>`,
       `• Фон: <b>${escapeHtml(bgName)}</b>`,
@@ -929,7 +968,7 @@ export function createTelegramBot() {
 
     await ctx.reply(text, {
       parse_mode: 'HTML',
-      reply_markup: bindPreset(chatId, buildStyleMenuKeyboard(summary.ringsEnabled)),
+      reply_markup: bindPreset(chatId, buildStyleMenuKeyboard(summary.ringsEnabled, summary.tmmEnabled)),
     });
   }
 
@@ -2594,6 +2633,12 @@ export function createTelegramBot() {
         await ctx.answerCallbackQuery({ text: 'Дождись окончания монтажа или нажми «Стоп».' });
         return;
       }
+      if (parts[1] === 'tmm' && ['on','off'].includes(parts[2])) {
+        const enabled = parts[2] === 'on';
+        setTmmEnabled(chatId, enabled);
+        await ctx.answerCallbackQuery({ text: enabled ? 'Три версии TMM включены' : 'Три версии TMM выключены' });
+        return showMyStyle(ctx);
+      }
       if (parts[1] === 'rings' && ['on', 'off'].includes(parts[2])) {
         const enabled = parts[2] === 'on';
         setRingsEnabled(chatId, enabled);
@@ -2747,17 +2792,17 @@ export function createTelegramBot() {
         );
         return;
       }
-      if (sub === 'igcap') {
-        const cfg = getUserAutopostConfig(chatId);
-        const nextMode = cfg.igCaptionMode === 'ru' ? 'jp' : 'ru';
-        updateUserAutopostConfig(chatId, { igCaptionMode: nextMode });
+      // Older messages still contain the former RU/JP switch.
+      if (sub === 'igcap' || sub === 'tmm') {
+        let text = 'Для Reels используется только японское описание';
+        if (sub === 'tmm' && ['on', 'off'].includes(parts[2])) {
+          const enabled = parts[2] === 'on';
+          updateUserAutopostConfig(chatId, { igTmmComment: enabled });
+          text = enabled ? 'Комментарий TMM включён для Instagram' : 'Комментарий TMM выключен';
+        }
         const payload = buildAutopostMenuPayload(chatId);
-        await ctx
-          .answerCallbackQuery({ text: nextMode === 'jp' ? '🇯🇵 Подпись IG: Белая JP' : '🇷🇺 Подпись IG: Reels RU' })
-          .catch(() => {});
-        await ctx
-          .editMessageText(payload.text, { parse_mode: 'HTML', reply_markup: payload.reply_markup })
-          .catch(() => {});
+        await ctx.answerCallbackQuery({ text }).catch(() => {});
+        await ctx.editMessageText(payload.text, { parse_mode: 'HTML', reply_markup: payload.reply_markup }).catch(() => {});
         return;
       }
       if (sub === 'plat') {
@@ -2796,7 +2841,12 @@ export function createTelegramBot() {
           await ctx.reply(payload.text, { parse_mode: 'HTML', reply_markup: payload.reply_markup });
           return;
         }
-        const videoFile =
+        const choice = Number(parts[3]);
+        const version = approvedVersions(targetItem)[choice - 1];
+        if ((usesTmm(targetItem) || parts[3]) && !version) {
+          return ctx.answerCallbackQuery({text:'Сначала одобри монтаж и выбери одну из трёх версий.',show_alert:true});
+        }
+        const videoFile = version ? (fs.existsSync(version.path) && version.path) :
           (targetItem.approved_path && fs.existsSync(targetItem.approved_path) && targetItem.approved_path) ||
           (targetItem.rendered_path && fs.existsSync(targetItem.rendered_path) && targetItem.rendered_path);
         if (!videoFile) {
@@ -2810,13 +2860,8 @@ export function createTelegramBot() {
           { parse_mode: 'HTML' }
         );
         try {
-          const itemSeed = Number(targetItem.id) || Date.now();
-          const hook = pickDeterministic(HOOK_POOLS.memes, itemSeed);
-          const igTags = pickDeterministic(IG_HASHTAG_PACKS, itemSeed * 5 + 2);
-          const ttTags = pickDeterministic(TT_HASHTAG_PACKS, itemSeed * 7 + 3);
-          const jpCap = pickDeterministic(JP_WHITEWASH_CAPTIONS, itemSeed * 3 + 1);
-          const instagramTitle = cfg.igCaptionMode === 'ru' ? `${hook}\n\n${igTags}` : jpCap;
-          const tiktokTitle = `${hook}\n${ttTags}`;
+          const instagramTitle = instagramCaption(targetItem);
+          const tiktokTitle = tiktokCaption(targetItem);
           const youtubeTitle = (targetItem.caption && /[а-яё]{4,}/i.test(targetItem.caption))
             ? `${targetItem.caption.slice(0, 75)} #shorts`
             : 'Досмотри до конца 😂 #shorts #приколы';
@@ -2834,7 +2879,10 @@ export function createTelegramBot() {
               `✅ <b>Ролик #${targetItem.id} отправлен на публикацию!</b>\n` +
                 `📡 Площадки: <b>${escapeHtml(pubRes.platforms.map((p) => p.toUpperCase()).join(', '))}</b>\n` +
                 `👤 Профиль: <code>${escapeHtml(pubRes.profile)}</code>\n` +
-                `✍️ Подпись IG: <code>${escapeHtml(instagramTitle.slice(0, 90))}</code>`,
+                (pubRes.platforms.includes('instagram')
+                  ? `🇯🇵 Описание IG\n<code>${escapeHtml(instagramTitle)}</code>` +
+                    (cfg.igTmmComment ? '\n💬 Запрошен первый комментарий TMM' : '')
+                  : ''),
               { parse_mode: 'HTML' }
             )
             .catch(() => {});
@@ -2892,6 +2940,15 @@ export function createTelegramBot() {
       await ctx.answerCallbackQuery({ text: 'Сначала выбери профиль «' + profileName(chatId, item.profile_id || '') + '».', show_alert: true });
       return;
     }
+    if (tmmJobs.has(itemId)) {
+      return ctx.answerCallbackQuery({text:'Три версии уже готовятся.'});
+    }
+    if (action === 'versions') {
+      if (!approvedVersions(item).length) return ctx.answerCallbackQuery({text:'Сначала одобри монтаж.'});
+      await ctx.answerCallbackQuery({text:'Отправляю сохранённые версии…'});
+      await sendTmmVideos(ctx, item).catch(() => ctx.reply('Не удалось отправить альбом. Проверь доступность файлов и повтори.'));
+      return;
+    }
     if (item.status === 'rejected' || (['approve', 'reject'].includes(action) && item.status !== 'pending_mod')) {
       await ctx.answerCallbackQuery({ text: 'Решение по этому ролику уже принято.' });
       return;
@@ -2925,6 +2982,15 @@ export function createTelegramBot() {
     }
 
     if (action === 'approve') {
+      if (usesTmm(item)) {
+        // Keep Telegram polling responsive. Only one FFmpeg job runs at a time.
+        const job = approveTmm(ctx, item, chatId)
+          .catch(error => console.error('[TMM] Approval failed', item.id, error.message))
+          .finally(() => tmmJobs.delete(itemId));
+        tmmJobs.set(itemId, job);
+        await ctx.answerCallbackQuery({text:'Готовлю три версии TMM. Пришлю их одним альбомом.'});
+        return;
+      }
       try {
         const approved = await approveAndStageForPublish(item);
         const donor = recordDonorDecision(chatId, approved, action);
@@ -3153,5 +3219,5 @@ export function createTelegramBot() {
     }
   });
 
-  return { bot, sendItemForModeration };
+  return { bot, sendItemForModeration, waitForTmm: id => tmmJobs.get(id) ?? Promise.resolve() };
 }

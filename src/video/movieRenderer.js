@@ -8,6 +8,8 @@ import { getSetting, setSetting } from '../db.js';
 import { probeVideo } from './probe.js';
 import { detectIgOutroCutSec } from './watermarkDetector.js';
 import { getUserStyleSummary } from '../userStyles.js';
+import { isSeasonalPlayerokStandard } from '../offers/bannerLayout.js';
+import { getPinnedPlayerokStandard, PLAYEROK_DIRS } from '../offers/playerok.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -177,9 +179,11 @@ export function listAvailableMovieBanners(chatId = '') {
     }
   }
 
-  const stdDir = path.join(PATHS.assets, 'offers', 'playerok', 'standard');
+  const stdDir = PLAYEROK_DIRS.standard;
+  const pinned = getPinnedPlayerokStandard();
   if (fs.existsSync(stdDir)) {
     for (const f of fs.readdirSync(stdDir).sort()) {
+      if (pinned && isSeasonalPlayerokStandard(f)) continue;
       const ext = path.extname(f).toLowerCase();
       if (['.mp4', '.mov', '.webm', '.png'].includes(ext)) {
         result.push(path.join(stdDir, f));
@@ -201,7 +205,7 @@ export function listAvailableMovieBanners(chatId = '') {
     }
   }
 
-  return [...new Set(result)];
+  return [...new Set(pinned ? [pinned, ...result] : result)];
 }
 
 /**

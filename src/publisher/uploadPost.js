@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { getSetting, setSetting } from '../db.js';
+import { safeInstagramCaption, TMM_COMMENT } from './instagramCopy.js';
 
 const UPLOAD_POST_URL = 'https://api.upload-post.com/api/upload';
 
@@ -21,7 +22,7 @@ export function getUserAutopostConfig(chatId) {
     apiKey: String(parsed.apiKey || '').trim(),
     profile: String(parsed.profile || '').trim(),
     platforms: Array.isArray(parsed.platforms) && parsed.platforms.length ? parsed.platforms : ['youtube'],
-    igCaptionMode: parsed.igCaptionMode === 'ru' ? 'ru' : 'jp', // 'jp' (whitewash) | 'ru' (Reels RU)
+    igTmmComment: parsed.igTmmComment === true,
     enabled: Boolean(parsed.enabled),
     scheduleHours: Array.isArray(parsed.scheduleHours) ? parsed.scheduleHours : [12, 16, 20],
     category: parsed.category || 'memes',
@@ -34,6 +35,7 @@ export function getUserAutopostConfig(chatId) {
 export function updateUserAutopostConfig(chatId, patch = {}) {
   const cur = getUserAutopostConfig(chatId);
   const next = { ...cur, ...patch };
+  delete next.igCaptionMode;
   setSetting(userAutopostKey(chatId), JSON.stringify(next));
   return next;
 }
@@ -70,8 +72,8 @@ export async function publishVideoViaUploadPost({
     throw new Error('Не указано имя профиля Upload-Post. Настрой его в меню «🤖 Автопостинг».');
   }
 
-  const targetPlatforms =
-    Array.isArray(platforms) && platforms.length ? platforms : cfg.platforms;
+  const targetPlatforms = (Array.isArray(platforms) && platforms.length ? platforms : cfg.platforms)
+    .map(p => String(p).trim().toLowerCase());
   if (!targetPlatforms.length) {
     throw new Error('Не выбраны площадки для публикации (YouTube / Instagram).');
   }
@@ -82,22 +84,21 @@ export async function publishVideoViaUploadPost({
   form.append('video', fileBlob, path.basename(videoPath));
   form.append('user', cfg.profile);
 
-  // Pick platform-appropriate default global title (never leak #shorts into Instagram!)
-  const onlyInstagram = targetPlatforms.length === 1 && targetPlatforms[0] === 'instagram';
-  const onlyTiktok = targetPlatforms.length === 1 && targetPlatforms[0] === 'tiktok';
-  const globalTitle = onlyInstagram
-    ? (instagramTitle || title || '今日の小さな幸せを大切に。✨')
-    : onlyTiktok
-      ? (tiktokTitle || title || 'Досмотри до конца 😂 #приколы #мемы #реки')
-      : (youtubeTitle || title || 'Досмотри до конца 😂 #shorts #приколы');
-
-  form.append('title', String(globalTitle).slice(0, 220));
-  if (instagramTitle) form.append('instagram_title', String(instagramTitle).slice(0, 220));
-  if (youtubeTitle) form.append('youtube_title', String(youtubeTitle).slice(0, 100));
-  if (tiktokTitle) form.append('tiktok_title', String(tiktokTitle).slice(0, 150));
+  const hasIg = targetPlatforms.includes('instagram');
+  const ig = safeInstagramCaption(instagramTitle).slice(0, 220);
+  const tt = String(tiktokTitle || title || 'Досмотри до конца 😂 #приколы #мемы #реки').slice(0, 150);
+  const yt = String(youtubeTitle || title || 'Досмотри до конца 😂 #shorts #приколы').slice(0, 100);
+  // Keep the fallback Japanese even for a simultaneous upload to other platforms.
+  form.append('title', hasIg ? ig : targetPlatforms.includes('youtube') ? yt : tt);
+  if (hasIg) {
+    form.append('instagram_title', ig);
+    if (cfg.igTmmComment) form.append('instagram_first_comment', TMM_COMMENT);
+  }
+  if (targetPlatforms.includes('youtube')) form.append('youtube_title', yt);
+  if (targetPlatforms.includes('tiktok')) form.append('tiktok_title', tt);
 
   for (const p of targetPlatforms) {
-    form.append('platform[]', String(p).toLowerCase());
+    form.append('platform[]', p);
   }
   if (scheduledDateIso) {
     form.append('scheduled_date', scheduledDateIso);

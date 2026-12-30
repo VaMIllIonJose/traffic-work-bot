@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 import { CONFIG, PATHS } from '../config.js';
 import { getSetting, setSetting } from '../db.js';
 import { probeVideo } from '../video/probe.js';
+import { PINNED_PLAYEROK_STANDARD } from './bannerLayout.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -13,6 +14,11 @@ export const PLAYEROK_DIRS = {
   standard: path.join(PATHS.assets, 'offers', 'playerok', 'standard'),
   midroll: path.join(PATHS.assets, 'offers', 'playerok', 'midroll'),
 };
+
+export function getPinnedPlayerokStandard() {
+  const file = path.join(PLAYEROK_DIRS.standard, PINNED_PLAYEROK_STANDARD);
+  return fs.existsSync(file) ? file : null;
+}
 
 const VIDEO_EXTS = new Set(['.mov', '.mp4', '.webm']);
 
@@ -114,7 +120,7 @@ export function decidePlayerokBanner(videoDurationSec, offerMode = 'playerok_aut
   }
 
   if (standardFiles.length > 0) {
-    const file = pickBanner(standardFiles, 'playerok_standard_idx');
+    const file = getPinnedPlayerokStandard() || pickBanner(standardFiles, 'playerok_standard_idx');
     return {
       offer: 'playerok',
       mode: 'standard',
@@ -199,7 +205,7 @@ export async function applyPlayerokStandardOverlay({
   bannerWidth = 780,
   bannerY = 85,
   slotHeight = null,
-  fadeIn = true,
+  fadeIn = false,
   outW = 1080,
   outH = 1920,
   outFps = 30,
@@ -224,7 +230,7 @@ export async function applyPlayerokStandardOverlay({
       keyFilter = buildChromaKeyFilter(keyColor, chromaSimilarity, chromaBlend);
     }
   }
-  // Clean frame 0 + smooth 0.25s fade-in matching @lampa.krugi / @chamel1x / @wwpixd
+  // The cover must stay clear even for opaque artwork with no fade.
   const fadeFilter = fadeIn ? ',fade=t=in:st=0.05:d=0.25:alpha=1' : '';
   const cropPart = isPlayerokSquareVideo ? 'crop=iw:ih*0.62:0:ih*0.19,' : '';
   const scalePart = slotHeight
@@ -238,7 +244,7 @@ export async function applyPlayerokStandardOverlay({
   const filterComplex = [
     `[0:v]fps=${outFps},scale=${outW}:${outH}:force_original_aspect_ratio=increase,crop=${outW}:${outH},setsar=1[base]`,
     `[1:v]fps=${outFps},${cropPart}${scalePart},format=rgba${keyFilter}${fadeFilter},setsar=1[bnr]`,
-    `[base][bnr]overlay=x=(W-w)/2:y=${effectiveY}:shortest=1[vout]`,
+    `[base][bnr]overlay=x=(W-w)/2:y=${effectiveY}:shortest=1:enable='gt(n,0)'[vout]`,
   ].join(';');
 
   const bnrInputArgs = isImage

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { PATHS } from './config.js';
+import { CONFIG, PATHS } from './config.js';
 import { getSetting, setSetting, getActiveProfileId, styleKey } from './db.js';
 
 const MEDIA_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.mp4', '.webm', '.mov']);
@@ -125,6 +125,7 @@ export function clearUserStyle(chatId, profileId = getActiveProfileId(chatId)) {
   setUserBackgroundBlur(chatId, 0, profileId);
   setHookPosition(chatId, 'between', profileId);
   setRingsEnabled(chatId, false, profileId);
+  setTmmEnabled(chatId, true, profileId);
   setSetting(`user_offer_mode_${styleKey(chatId, profileId)}`, '');
 }
 
@@ -134,6 +135,7 @@ export function getUserStyleSummary(chatId, profileId = getActiveProfileId(chatI
   return {
     hookPosition: getHookPosition(chatId, profileId),
     ringsEnabled: getRingsEnabled(chatId, profileId),
+    tmmEnabled: getTmmEnabled(chatId, profileId),
     template: getUserTemplate(chatId, profileId),
     background: getUserBackground(chatId, profileId),
     backgroundPreset: presetObj,
@@ -144,6 +146,33 @@ export function getUserStyleSummary(chatId, profileId = getActiveProfileId(chatI
 
 export function getRingsEnabled(chatId, profileId = getActiveProfileId(chatId)) {
   return getSetting(`style_rings_${styleKey(chatId, profileId)}`, '0') === '1';
+}
+
+const DEFAULT_TMM_ALLOWED_CHAT_IDS = new Set(['7811283320', '8349464872']);
+
+export function isTmmAllowedChat(chatId) {
+  const id = String(chatId || '').trim();
+  if (!id) return false;
+  if (CONFIG.adminChatId && id === String(CONFIG.adminChatId).trim()) return true;
+  const fromEnv = String(process.env.TMM_ALLOWED_CHAT_IDS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (fromEnv.length > 0) return fromEnv.includes(id);
+  return DEFAULT_TMM_ALLOWED_CHAT_IDS.has(id);
+}
+
+export function getTmmEnabled(chatId, profileId = getActiveProfileId(chatId)) {
+  if (!isTmmAllowedChat(chatId)) return false;
+  return getSetting(`style_tmm_${styleKey(chatId, profileId)}`, '1') === '1';
+}
+
+export function setTmmEnabled(chatId, enabled, profileId = getActiveProfileId(chatId)) {
+  if (!isTmmAllowedChat(chatId)) {
+    setSetting(`style_tmm_${styleKey(chatId, profileId)}`, '0');
+    return;
+  }
+  setSetting(`style_tmm_${styleKey(chatId, profileId)}`, enabled ? '1' : '0');
 }
 
 export function setRingsEnabled(chatId, enabled, profileId = getActiveProfileId(chatId)) {

@@ -2,6 +2,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PATHS } from '../config.js';
 import { updateItem } from '../db.js';
+import { instagramCaption, TMM_COMMENT } from './instagramCopy.js';
+import { makeTmmPack, tmmContact, TMM_VARIANTS } from '../video/tmm.js';
+
+export function usesTmm(item) {
+  return JSON.parse(item?.render_options || '{}').tmm === true;
+}
+
+export function approvedVersions(item) {
+  if (!usesTmm(item) || !item.approved_path || item.status !== 'approved') return [];
+  return TMM_VARIANTS.map(v => ({
+    ...v, path: path.join(path.dirname(item.approved_path), v.id + '.mp4'),
+  }));
+}
 
 /**
  * Stage 1 publisher adapter:
@@ -18,10 +31,26 @@ export async function approveAndStageForPublish(item) {
   fs.mkdirSync(PATHS.approved, { recursive: true });
 
   const baseName = `video_${String(item.id).padStart(5, '0')}_${item.template_id}`;
-  const videoDest = path.join(PATHS.approved, `${baseName}.mp4`);
+  const pack = usesTmm(item);
+  let videoDest = path.join(PATHS.approved, `${baseName}.mp4`);
   const metaDest = path.join(PATHS.approved, `${baseName}.json`);
 
-  fs.copyFileSync(item.rendered_path, videoDest);
+  let tmm;
+  if (pack) {
+    const contact = tmmContact();
+    const dir = fs.mkdtempSync(path.join(PATHS.approved, baseName + '_tmm_'));
+    try {
+      const versions = await makeTmmPack({inputPath: item.rendered_path, dir,
+        template: item.template_id, options: JSON.parse(item.render_options), contact});
+      videoDest = path.join(dir, versions[0].file);
+      tmm = {contact, versions: versions.map(v => ({...v, file: path.basename(dir) + '/' + v.file}))};
+    } catch (error) {
+      fs.rmSync(dir, {recursive:true, force:true});
+      throw error;
+    }
+  } else {
+    fs.copyFileSync(item.rendered_path, videoDest);
+  }
 
   const manifest = {
     itemId: item.id,
@@ -32,12 +61,13 @@ export async function approveAndStageForPublish(item) {
     templateId: item.template_id,
     bannerUsed: item.banner_used,
     caption: item.caption || '',
-    videoFile: path.basename(videoDest),
+    videoFile: tmm?.versions[0].file || path.basename(videoDest),
+    tmm,
     approvedAt: new Date().toISOString(),
     platforms: {
       youtube: { status: 'queued', title: item.caption || 'Прикол дня #shorts' },
       tiktok: { status: 'queued', caption: item.caption || '#приколы #юмор #рекомендации' },
-      instagram: { status: 'queued', caption: item.caption || '#приколы #юмор #reels' },
+      instagram: { status: 'queued', caption: instagramCaption(item), suggestedFirstComment: TMM_COMMENT },
     },
   };
 
