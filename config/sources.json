@@ -319,7 +319,8 @@
     "label": "Instagram Мемы: @hamskrug",
     "template": "triple_circle",
     "enabled": true,
-    "notes": "Донор кружков от пользователя (пачка #2)"
+    "notes": "Донор кружков от пользователя (пачка #2)",
+    "scope": "owner_preset"
   },
   {
     "id": "ig_moatdipamir",
@@ -979,6 +980,28 @@
     "category": "memes",
     "target": "https://www.instagram.com/hamzat_smexx/reels/",
     "label": "@hamzat_smexx",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "owner_preset (пачка 30.12 #3)"
+  },
+  {
+    "id": "ig_foxkrug1",
+    "type": "instagram",
+    "scope": "owner_preset",
+    "category": "memes",
+    "target": "https://www.instagram.com/foxkrug1/reels/",
+    "label": "@foxkrug1",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "owner_preset (пачка 30.12 #3)"
+  },
+  {
+    "id": "ig_loycepaddy679836",
+    "type": "instagram",
+    "scope": "owner_preset",
+    "category": "memes",
+    "target": "https://www.instagram.com/loycepaddy679836/reels/",
+    "label": "@loycepaddy679836",
     "template": "triple_circle",
     "enabled": true,
     "notes": "owner_preset (пачка 30.12 #3)"
