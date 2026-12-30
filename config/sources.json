@@ -207,7 +207,8 @@
     "label": "Instagram Мемы: @civik.hooo",
     "template": "triple_circle",
     "enabled": true,
-    "notes": "Донор мемов от пользователя (Monid.ai без cookies)"
+    "notes": "Донор мемов от пользователя (Monid.ai без cookies)",
+    "scope": "owner_preset"
   },
   {
     "id": "ig_memmer777",
@@ -397,7 +398,8 @@
     "label": "Instagram Мемы: @meme_sich",
     "template": "triple_circle",
     "enabled": true,
-    "notes": "Донор кружков от пользователя (пачка #2)"
+    "notes": "Донор кружков от пользователя (пачка #2)",
+    "scope": "owner_preset"
   },
   {
     "id": "ig_memodel0707",
@@ -487,7 +489,8 @@
     "label": "Instagram Мемы: @zahaha.mem",
     "template": "triple_circle",
     "enabled": true,
-    "notes": "Донор кружков от пользователя (пачка #2)"
+    "notes": "Донор кружков от пользователя (пачка #2)",
+    "scope": "owner_preset"
   },
   {
     "id": "ig_irinakesaeva",
@@ -681,5 +684,159 @@
     "template": "triple_circle",
     "enabled": true,
     "notes": "Короткие пранки и живые реакции YouTube Shorts"
+  },
+  {
+    "id": "ig_kanjibaras",
+    "type": "instagram",
+    "scope": "owner_preset",
+    "category": "memes",
+    "target": "https://www.instagram.com/kanjibaras/reels/",
+    "label": "@kanjibaras",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "owner_preset (пачка 30.12)"
+  },
+  {
+    "id": "ig_meowmixl",
+    "type": "instagram",
+    "scope": "owner_preset",
+    "category": "memes",
+    "target": "https://www.instagram.com/meowmixl/reels/",
+    "label": "@meowmixl",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "owner_preset (пачка 30.12)"
+  },
+  {
+    "id": "ig_jellyfishedbrain",
+    "type": "instagram",
+    "scope": "owner_preset",
+    "category": "memes",
+    "target": "https://www.instagram.com/jellyfishedbrain/reels/",
+    "label": "@jellyfishedbrain",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "owner_preset (пачка 30.12)"
+  },
+  {
+    "id": "ig_bambucorne",
+    "type": "instagram",
+    "scope": "owner_preset",
+    "category": "memes",
+    "target": "https://www.instagram.com/bambucorne/reels/",
+    "label": "@bambucorne",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "owner_preset (пачка 30.12)"
+  },
+  {
+    "id": "ig_momo_vkruge",
+    "type": "instagram",
+    "scope": "owner_preset",
+    "category": "memes",
+    "target": "https://www.instagram.com/momo.vkruge/reels/",
+    "label": "@momo.vkruge",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "owner_preset (пачка 30.12)"
+  },
+  {
+    "id": "ig_burunduk_hooo",
+    "type": "instagram",
+    "scope": "owner_preset",
+    "category": "memes",
+    "target": "https://www.instagram.com/burunduk.hooo/reels/",
+    "label": "@burunduk.hooo",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "owner_preset (пачка 30.12)"
+  },
+  {
+    "id": "ig_bear_96580573",
+    "type": "instagram",
+    "scope": "owner_preset",
+    "category": "memes",
+    "target": "https://www.instagram.com/bear.96580573/reels/",
+    "label": "@bear.96580573",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "owner_preset (пачка 30.12)"
+  },
+  {
+    "id": "ig_oblaka_smeh",
+    "type": "instagram",
+    "scope": "owner_preset",
+    "category": "memes",
+    "target": "https://www.instagram.com/oblaka.smeh/reels/",
+    "label": "@oblaka.smeh",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "owner_preset (пачка 30.12)"
+  },
+  {
+    "id": "ig_xyro_mem",
+    "type": "instagram",
+    "scope": "owner_preset",
+    "category": "memes",
+    "target": "https://www.instagram.com/xyro_mem/reels/",
+    "label": "@xyro_mem",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "owner_preset (пачка 30.12)"
+  },
+  {
+    "id": "ig_lokias_series",
+    "type": "instagram",
+    "scope": "owner_preset",
+    "category": "memes",
+    "target": "https://www.instagram.com/lokias_series/reels/",
+    "label": "@lokias_series",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "owner_preset (пачка 30.12)"
+  },
+  {
+    "id": "ig_cpt_price90",
+    "type": "instagram",
+    "scope": "owner_preset",
+    "category": "memes",
+    "target": "https://www.instagram.com/cpt.price90/reels/",
+    "label": "@cpt.price90",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "owner_preset (пачка 30.12)"
+  },
+  {
+    "id": "ig_mia_black69",
+    "type": "instagram",
+    "scope": "owner_preset",
+    "category": "memes",
+    "target": "https://www.instagram.com/mia_black69/reels/",
+    "label": "@mia_black69",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "owner_preset (пачка 30.12)"
+  },
+  {
+    "id": "ig_caramelkatv_1",
+    "type": "instagram",
+    "scope": "owner_preset",
+    "category": "memes",
+    "target": "https://www.instagram.com/caramelkatv.1/reels/",
+    "label": "@caramelkatv.1",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "owner_preset (пачка 30.12)"
+  },
+  {
+    "id": "ig_le_fer_giraffee",
+    "type": "instagram",
+    "scope": "owner_preset",
+    "category": "memes",
+    "target": "https://www.instagram.com/le.fer.giraffee/reels/",
+    "label": "@le.fer.giraffee",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "owner_preset (пачка 30.12)"
   }
 ]
