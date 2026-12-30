@@ -38,7 +38,7 @@ async function sendVideoToTelegram(bot, item, renderInfo = {}) {
     (bannerName ? ` | 🏷 <code>${escapeHtml(bannerName)}</code>` : '') +
     `\n\n<b>🎵 Описание для TikTok (тапни чтобы скопировать):</b>\n` +
     `<code>${escapeHtml(ttText)}</code>\n\n` +
-    instagramPreview(item);
+    instagramPreview(item, CONFIG.adminChatId);
 
   await bot.api.sendVideo(CONFIG.adminChatId, new InputFile(item.rendered_path), {
     caption,

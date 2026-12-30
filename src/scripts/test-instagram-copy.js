@@ -67,7 +67,21 @@ test('Telegram handles old RU choice, posting, Instagram-only comment opt-in and
   await tap('ap:igcap');
   assert.match(messages.at(-1).text,/только на японском/);
   assert.equal(getUserAutopostConfig(uid).igTmmComment,false);
+  async function confirmPublish() {
+    const before=forms.length;
+    await tap('ap:pub:'+item.id);
+    assert.equal(forms.length,before);
+    const cb=messages.at(-1).reply_markup.inline_keyboard[0][0].callback_data;
+    await tap(cb);
+    await tap(cb);
+    assert.equal(forms.length,before+1);
+  }
   await tap('ap:pub:'+item.id);
+  const buttons=messages.at(-1).reply_markup.inline_keyboard;
+  await tap(buttons[1][0].callback_data);
+  await tap(buttons[0][0].callback_data);
+  assert.equal(forms.length,0);
+  await confirmPublish();
   assert.equal(forms.length,1);
   assert.equal(forms[0].get('instagram_title'),instagramCaption(item));
   assert.equal(forms[0].get('title'),instagramCaption(item));
@@ -79,7 +93,10 @@ test('Telegram handles old RU choice, posting, Instagram-only comment opt-in and
   await tap('ap:tmm:on');
   assert.equal(getUserAutopostConfig(uid).igTmmComment,true);
   assert.equal(getUserAutopostConfig('802').igTmmComment,false);
-  await tap('ap:pub:'+item.id);
+  assert.ok(instagramPreview(item,'8349464872').includes(TMM_COMMENT));
+  assert.ok(!instagramPreview(item,'802').includes(TMM_COMMENT));
+  assert.ok(!instagramPreview({}).includes(TMM_COMMENT));
+  await confirmPublish();
   assert.equal(forms[1].get('instagram_first_comment'),TMM_COMMENT);
   assert.equal(forms[1].has('first_comment'),false);
   assert.equal(forms[1].has('tiktok_first_comment'),false);
@@ -92,4 +109,18 @@ test('Telegram handles old RU choice, posting, Instagram-only comment opt-in and
   assert.equal(forms[3].get('instagram_title'),instagramCaption());
   assert.equal(forms[3].get('title'),instagramCaption());
   assert.equal(forms[3].has('instagram_first_comment'),false);
+  setSetting('allowed_users',JSON.stringify({'802':'Guest'}));
+  setSetting('autopost_cfg_802',JSON.stringify({profile:'guest',apiKey:'offline',platforms:['instagram'],igTmmComment:true}));
+  chat.id=802;
+  await tap('ap:tmm:on');
+  const menu=messages.at(-1);
+  assert.equal(menu.method,'editMessageText');
+  assert.doesNotMatch(JSON.stringify(menu),/комментари|ap:tmm|Пришли этот рилс/i);
+  assert.equal(getUserAutopostConfig('802').igTmmComment,false);
+  await publishVideoViaUploadPost({chatId:'802',videoPath,platforms:['instagram']});
+  assert.equal(forms[4].has('instagram_first_comment'),false);
+  const guest=createItem({sourceId:'local',externalId:'guest',assignedTo:'802',templateId:'triple_circle',renderedPath:videoPath});
+  const approved=await approveAndStageForPublish(guest);
+  const json=JSON.parse(fs.readFileSync(approved.approved_path.replace(/\.mp4$/,'.json'),'utf8'));
+  assert.ok(!('suggestedFirstComment' in json.platforms.instagram));
 });

@@ -38,7 +38,7 @@ import {
   getUserStyleSummary,
   setHookPosition,
   setRingsEnabled,
-  setTmmEnabled,
+  setTmmEnabled, isTmmAllowedChat,
   getUserTemplate,
   saveUserAsset,
   setUserBackgroundBlur,
@@ -58,8 +58,11 @@ import {
   searchAndIngestYoutubeShorts,
 } from '../sources/collector.js';
 import { approveAndStageForPublish, approvedVersions, usesTmm } from '../publisher/interface.js';
+import { PINNED_PLAYEROK_STANDARD } from '../offers/bannerLayout.js';
 import { tmmContact } from '../video/tmm.js';
-import { instagramCaption, instagramPreview, TMM_COMMENT } from '../publisher/instagramCopy.js';
+import { devices, places, exportMov } from '../video/movExport.js';
+import os from 'node:os';
+import { canUseFirstComment, instagramCaption, instagramPreview, TMM_COMMENT } from '../publisher/instagramCopy.js';
 import { pickForDonor, recordDonorDecision, pausedDonors } from './instagramDonor.js';
 import { showProfiles, showProfileStart, showReplays, positionLabel } from './profileMenu.js';
 import {
@@ -190,14 +193,25 @@ function escapeHtml(str) {
 }
 
 import { probeVideo } from '../video/probe.js';
+function outdatedStandard(item) {
+  const opts = JSON.parse(item?.render_options || '{}');
+  return !!item?.banner_used && (opts.offerMode === 'playerok_standard' ||
+    (opts.offerMode === 'playerok_auto' && opts.actualOffer === 'standard')) &&
+    item.banner_used !== PINNED_PLAYEROK_STANDARD;
+}
+
 function buildModerationKeyboard(itemId) {
   const item = getItemById(itemId);
   if (approvedVersions(item).length) return tmmKeyboard(itemId);
-  const kb = new InlineKeyboard()
-    .text(usesTmm(item) ? '✅ Одобрить · 3 версии' : '✅ Одобрить', `mod:approve:${itemId}`)
-    .text('🗑 Пропустить', `mod:reject:${itemId}`)
-    .row()
-    .text('⬜ Квадрат', `mod:rerender:${itemId}:triple_square`)
+  const kb = new InlineKeyboard();
+  const triple = usesTmm(item) && isTmmAllowedChat(item.assigned_to);
+  if (outdatedStandard(item)) kb.text('🔄 Обновить Playerok', 'mod:offer:' + itemId + ':playerok_standard').row();
+  kb.text('✅ Одобрить ролик', 'mod:single:' + itemId)
+    .text('🗑 Пропустить', 'mod:reject:' + itemId).row();
+  if (triple) kb.text('💎 Уникализировать ×3', 'mod:multiply:' + itemId).row();
+  if (!isTmmAllowedChat(item.assigned_to) && !item.template_id.startsWith('yt_reaction'))
+    kb.text('🔐 Получить 3 уникальные версии · PRO', 'tmm:plan').row();
+  kb.text('⬜ Квадрат', `mod:rerender:${itemId}:triple_square`)
     .text('⚪ Круг', `mod:rerender:${itemId}:triple_circle`)
     .text('🤣 Реакция YT', `mod:ytwiz:${itemId}`);
   const options = JSON.parse(item?.render_options || '{}');
@@ -207,16 +221,31 @@ function buildModerationKeyboard(itemId) {
       .text('🏷 Баннер на всё видео', `mod:offer:${itemId}:playerok_standard`);
   }
   kb.row().text('🛠 Исправить', `mod:fix:${itemId}`);
-  if (!usesTmm(item)) kb.row().text('🚀 Выложить (Автопостинг)', `ap:pub:${itemId}`);
+  if (!triple) kb.row().text('📤 Настроить публикацию', 'ap:pub:' + itemId);
   return kb;
 }
 
 function tmmKeyboard(id) {
-  return new InlineKeyboard()
-    .text('📥 Получить 3 версии ещё раз', 'mod:versions:' + id).row()
-    .text('🚀 Выложить 1', 'ap:pub:' + id + ':1')
-    .text('🚀 Выложить 2', 'ap:pub:' + id + ':2')
-    .text('🚀 Выложить 3', 'ap:pub:' + id + ':3');
+  const kb = new InlineKeyboard().text('📥 Скачать все 3 в этот чат', 'mod:versions:' + id).row();
+  for (const n of [1,2,3]) kb.text('Открыть '+n, 'mod:open:'+id+':'+n);
+  return kb.row().text('🎬 Экспорт MOV · HEVC', 'mod:mov:'+id);
+}
+
+function movMenu(id,d,g) {
+  const kb=new InlineKeyboard();
+  const cb=(i,j)=>['mod','mov',id,i,j].join(':');
+  devices.forEach(({name},i)=>kb.text((i===d?'✓ ':'')+name,cb(i,g)).row());
+  places.forEach(([city],i)=>{
+    kb.text((i===g?'✓ ':'')+city,cb(d,i));
+    if(i%2) kb.row();
+  });
+  for (const [n,title] of ['Классика','Тизер','Повтор','Все три файла'].entries())
+    kb.text('📥 '+title,cb(d,g)+':'+n).row();
+  return {text:'🎬 MOV · HEVC · #'+id+'\nПрофиль экспорта — '+devices[d].name+
+    ' · до '+devices[d].max/1000+' Мбит/с\nГео — '+places[g][0]+
+    '\nПрофиль задаёт качество сжатия. В файл записываются целевое устройство, главы и таймкод.'+
+    (g?' Координаты города будут видны получателю.':'')+
+    '\n\nВыбери вариант для скачивания. MP4 останутся доступны. Публикации не будет.',reply_markup:kb};
 }
 
 async function sendTmmVideos(ctx, item) {
@@ -224,7 +253,7 @@ async function sendTmmVideos(ctx, item) {
   if (files.length !== 3 || files.some(v => !fs.existsSync(v.path))) {
     throw new Error('Не найдены три одобренных файла TMM');
   }
-  await ctx.api.sendMediaGroup(ctx.chat.id, files.map((v, index) => ({
+  return ctx.api.sendMediaGroup(ctx.chat.id, files.map((v, index) => ({
     type: 'video', media: new InputFile(v.path), supports_streaming: true,
     width: 1080, height: 1920, caption: `TMM  ${index+1}/3  ·  ${v.label}  ·  #${item.id}`,
   })));
@@ -297,9 +326,9 @@ function bindPreset(chatId, keyboard) {
   return keyboard;
 }
 
-function buildStyleMenuKeyboard(ringsEnabled, tmmEnabled) {
+function buildStyleMenuKeyboard(ringsEnabled, tmmEnabled, allowed) {
   return new InlineKeyboard()
-    .text(tmmEnabled ? '✈️ Отключить 3 версии TMM' : '✈️ Включить 3 версии TMM',
+    .text(!allowed ? '🔐 Получить 3 уникальных ролика' : tmmEnabled ? '✈️ Отключить 3 версии TMM' : '✈️ Включить 3 версии TMM',
       tmmEnabled ? 'style:tmm:off' : 'style:tmm:on').row()
     .text(ringsEnabled ? '🌀 Выключить кольца' : '🌀 Включить кольца', ringsEnabled ? 'style:rings:off' : 'style:rings:on').row()
     .text('💬 Расположение надписи', 'style:position').row()
@@ -437,7 +466,7 @@ function tiktokCaption(item) {
   return `${hook}\n${tags}`;
 }
 
-function buildItemCaption(item, badge = '') {
+function buildItemCaption(item, badge = '', recipient = item.assigned_to) {
   const lines = [];
   if (badge) lines.push(badge);
   lines.push(`<b>Ролик #${item.id}</b> · 👤 ${escapeHtml(profileName(item.assigned_to, item.profile_id || ''))}`);
@@ -466,8 +495,8 @@ function buildItemCaption(item, badge = '') {
   if (item.url) {
     lines.push(`Оригинал: ${escapeHtml(item.url)}`);
   }
-  if (usesTmm(item) && item.status === 'pending_mod') {
-    lines.push(`✈️ После одобрения — три версии с приглашением написать ${escapeHtml(tmmContact())}`);
+  if (usesTmm(item) && isTmmAllowedChat(item.assigned_to) && item.status === 'pending_mod') {
+    lines.push(`💎 <b>TMM MULTIPLY ×3</b> · одобри один ролик или сразу получи три версии с контактом ${escapeHtml(tmmContact())}`);
   }
 
   const isMovie = String(item.template_id || '').startsWith('movie_banner');
@@ -487,7 +516,7 @@ function buildItemCaption(item, badge = '') {
     lines.push('<b>🎵 Описание для TikTok</b>');
     lines.push(`<code>${escapeHtml(tiktokCaption(item))}</code>`);
   }
-  lines.push(instagramPreview(item));
+  lines.push(instagramPreview(item, recipient));
 
   return lines.join('\n');
 }
@@ -509,6 +538,7 @@ export function createTelegramBot() {
       .catch(() => {});
   });
   const activeRuns = new Map(); // chatId -> { stop: boolean }
+  const confirmations = new Map();
   const tmmJobs = new Map(); // item id -> promise, while the album is being rendered and delivered
   const lastPickupParams = new Map(); // chatId -> last source/template/offer options for auto-next on reject
   const pendingUploads = new Map(); // chatId -> 'bg' | 'banner'
@@ -550,8 +580,8 @@ export function createTelegramBot() {
       `• 👤 Профиль Upload-Post: <code>${escapeHtml(prof)}</code>\n` +
       `• 📡 Площадки: <b>${cfg.platforms.map((p) => p.toUpperCase()).join(', ') || 'не выбраны'}</b>\n` +
       '• 🇯🇵 Описание Instagram только на японском.\n' +
-      `• 💬 Первый комментарий TMM в Instagram <b>${commentMode}</b>\n` +
-      `<code>${escapeHtml(TMM_COMMENT)}</code>\n\n` +
+      (canUseFirstComment(chatId) ? `• 💬 Первый комментарий TMM в Instagram <b>${commentMode}</b>\n` +
+      `<code>${escapeHtml(TMM_COMMENT)}</code>\n\n` : '') +
       `После настройки жми <b>«🚀 Выложить (Автопостинг)»</b> под любым готовым роликом — для каждой площадки подставится её правильное описание!`;
 
     const kb = new InlineKeyboard()
@@ -560,8 +590,8 @@ export function createTelegramBot() {
       .row()
       .text(`${hasYt ? '✅' : '⬜'} YouTube`, 'ap:plat:youtube')
       .text(`${hasIg ? '✅' : '⬜'} Instagram`, 'ap:plat:instagram')
-      .text(`${hasTt ? '✅' : '⬜'} TikTok`, 'ap:plat:tiktok')
-      .row()
+      .text(`${hasTt ? '✅' : '⬜'} TikTok`, 'ap:plat:tiktok');
+    if (canUseFirstComment(chatId)) kb.row()
       .text(cfg.igTmmComment ? '💬 Отключить комментарий TMM в IG' : '💬 Включить комментарий TMM в IG',
         cfg.igTmmComment ? 'ap:tmm:off' : 'ap:tmm:on');
 
@@ -676,7 +706,7 @@ export function createTelegramBot() {
     const dimensions = await probeVideo(item.rendered_path).catch(() => null);
     const msg = await bot.api.sendVideo(chatId, new InputFile(item.rendered_path), {
       ...(dimensions?.width && dimensions?.height ? {width: dimensions.width, height: dimensions.height} : {}),
-      caption: buildItemCaption(item),
+      caption: buildItemCaption(item, '', chatId),
       parse_mode: 'HTML',
       reply_markup: isMovieItem ? buildMovieModerationKeyboard(item.id, chatId) : buildModerationKeyboard(item.id),
       supports_streaming: true,
@@ -871,13 +901,14 @@ export function createTelegramBot() {
 
     const donor = recordDonorDecision(chatId, approved, 'approve');
     const keyboard = tmmKeyboard(item.id);
-    const badge = '✅ <b>TMM · Секретный пресет</b>\n1 — классика, 2 — тизер, 3 — повтор' +
+    const badge = '✅ <b>TMM MULTIPLY ×3</b>\n1 — классика, 2 — тизер, 3 — повтор' +
       (donor ? '\n' + donor.message : '');
     await ctx.editMessageCaption({
       caption: buildItemCaption(approved, badge), parse_mode: 'HTML', reply_markup: keyboard,
     }).catch(() => ctx.reply(badge, {parse_mode: 'HTML', reply_markup: keyboard}).catch(() => {}));
     try {
       await sendTmmVideos(ctx, approved);
+      await ctx.reply('✅ Три видео выше. Скачивание ничего не публикует.', {reply_markup: keyboard}).catch(()=>{});
     } catch (error) {
       console.error('[TMM] Album upload failed', item.id, error.message.slice(0,200));
       await ctx.reply(`Три файла #${item.id} сохранены. Повтори получение без нового монтажа.`, {reply_markup: keyboard});
@@ -954,7 +985,7 @@ export function createTelegramBot() {
       `💬 ${positionLabel(summary.hookPosition)}. Текст генерируется под ролик.`,
       `🌀 Кольца <b>${summary.ringsEnabled ? 'включены' : 'выключены'}</b>`,
       summary.tmmEnabled
-        ? `✈️ TMM · после одобрения придут три монтажа с контактом ${escapeHtml(tmmContact())}`
+        ? `💎 TMM MULTIPLY ×3 · можно выбрать один ролик или три монтажа с контактом ${escapeHtml(tmmContact())}`
         : '✈️ TMM выключен. Один монтаж без приглашения.',
       'Изменение применяется к новым сборкам. Фильмы и шаблоны с реакцией YouTube без TMM.',
       '',
@@ -968,7 +999,7 @@ export function createTelegramBot() {
 
     await ctx.reply(text, {
       parse_mode: 'HTML',
-      reply_markup: bindPreset(chatId, buildStyleMenuKeyboard(summary.ringsEnabled, summary.tmmEnabled)),
+      reply_markup: bindPreset(chatId, buildStyleMenuKeyboard(summary.ringsEnabled, summary.tmmEnabled, isTmmAllowedChat(chatId))),
     });
   }
 
@@ -1928,8 +1959,16 @@ export function createTelegramBot() {
     if (boundProfile && boundProfile !== (getActiveProfileId(chatId) || 'main')) {
       return ctx.answerCallbackQuery({text:'Это меню другого профиля. Открой «Профили» или «Стиль».', show_alert:true});
     }
-    const parts = data.split(':');
+    // Old album buttons must also open a preview before publication.
+    const parts = data.replace(/^ap:pub:(\d+):([123])$/, 'mod:open:$1:$2').split(':');
 
+    if (data === 'tmm:plan' || (data === 'style:tmm:on' && !isTmmAllowedChat(chatId))) {
+      await ctx.answerCallbackQuery();
+      const q = getUserVideoQuota(chatId, CONFIG.adminChatId);
+      return ctx.reply('🔐 TMM MULTIPLY ×3 · PRO на 30 дней\n\nОдин монтаж — три MP4. Классика, тизер и замедленный повтор. Можно скачать вместе или по одному. Публикация только после подтверждения.\n\nОбычных роликов осталось — ' +
+        (q.unlimited ? '∞' : q.remaining) + '.\n\nИдёт предварительная запись. Цена и лимит пока не утверждены. Кнопка откроет чат с автором. Оплата не списывается.',
+        {reply_markup:new InlineKeyboard().url('Узнать о запуске', 'https://t.me/'+tmmContact().slice(1)+'?text=TMM')});
+    }
     if (parts[0] === 'pr') {
       const action = parts[1];
       const id = getActiveProfileId(chatId);
@@ -2795,7 +2834,7 @@ export function createTelegramBot() {
       // Older messages still contain the former RU/JP switch.
       if (sub === 'igcap' || sub === 'tmm') {
         let text = 'Для Reels используется только японское описание';
-        if (sub === 'tmm' && ['on', 'off'].includes(parts[2])) {
+        if (sub === 'tmm' && canUseFirstComment(chatId) && ['on', 'off'].includes(parts[2])) {
           const enabled = parts[2] === 'on';
           updateUserAutopostConfig(chatId, { igTmmComment: enabled });
           text = enabled ? 'Комментарий TMM включён для Instagram' : 'Комментарий TMM выключен';
@@ -2821,7 +2860,12 @@ export function createTelegramBot() {
         }
         return;
       }
-      if (sub === 'pub') {
+      if (sub === 'cancel') {
+        if (confirmations.get(chatId)?.token === parts[2]) confirmations.delete(chatId);
+        await ctx.answerCallbackQuery();
+        return ctx.editMessageText('Подтверждение закрыто.').catch(()=>{});
+      }
+      if (sub === 'pub' || sub === 'confirm') {
         const targetId = Number.parseInt(parts[2], 10);
         const targetItem = getItemById(targetId);
         if (!targetItem) {
@@ -2853,7 +2897,27 @@ export function createTelegramBot() {
           await ctx.answerCallbackQuery({ text: 'Файл ролика уже удалён с диска', show_alert: true }).catch(() => {});
           return;
         }
+        if (outdatedStandard(targetItem)) {
+          await ctx.answerCallbackQuery({text:'Старый баннер. Обнови Playerok перед публикацией.'});
+          return ctx.reply('Пересобрать ролик #'+targetId+' с новым баннером?',{reply_markup:new InlineKeyboard().text('🔄 Обновить Playerok','mod:offer:'+targetId+':playerok_standard')});
+        }
         const cfg = getUserAutopostConfig(chatId);
+        const fingerprint=JSON.stringify([targetId,choice||0,videoFile,fs.statSync(videoFile).mtimeMs,cfg,ctx.from.id,getActiveProfileId(chatId)]);
+        if (sub === 'pub') {
+          const token=crypto.randomUUID().slice(0,12);
+          confirmations.set(chatId,{token,fingerprint,until:Date.now()+300000});
+          await ctx.answerCallbackQuery();
+          return ctx.reply('Проверка перед публикацией через Upload-Post\n\nРолик #'+targetId+' · '+(version?.label || 'Один монтаж')+
+            '\nПлощадки — '+cfg.platforms.join(', ')+'\nПрофиль — '+cfg.profile+
+            (cfg.platforms.includes('instagram')?'\nОписание — '+instagramCaption(targetItem)+(cfg.igTmmComment?'\nКомментарий — '+TMM_COMMENT:''):'')+
+            '\n\nПока ничего не отправлено. Подтверждение действует 5 минут.',
+            {reply_markup:new InlineKeyboard().text('🚀 Подтверждаю публикацию','ap:confirm:'+targetId+':'+(parts[3]||'')+':'+token).row().text('Отмена','ap:cancel:'+token)});
+        }
+        const pending = confirmations.get(chatId);
+        if (!pending || pending.token!==parts[4] || pending.fingerprint!==fingerprint || Date.now()>=pending.until)
+          return ctx.answerCallbackQuery({text:'Подтверждение устарело. Выбери ролик заново.',show_alert:true});
+        confirmations.delete(chatId);
+        await ctx.editMessageReplyMarkup({reply_markup:{inline_keyboard:[]}}).catch(()=>{});
         await ctx.answerCallbackQuery({ text: `🚀 Загружаю в ${cfg.platforms.join(', ')}...` }).catch(() => {});
         const statusMsg = await ctx.reply(
           `🚀 <b>Отправляю ролик #${targetItem.id}</b> на <b>${escapeHtml(cfg.platforms.map((p) => p.toUpperCase()).join(' + '))}</b> (профиль <code>${escapeHtml(cfg.profile)}</code>)...`,
@@ -2876,7 +2940,7 @@ export function createTelegramBot() {
             .editMessageText(
               ctx.chat.id,
               statusMsg.message_id,
-              `✅ <b>Ролик #${targetItem.id} отправлен на публикацию!</b>\n` +
+              `📨 <b>Upload-Post принял запрос #${targetItem.id}. Выход поста пока не проверен.</b>\n` +
                 `📡 Площадки: <b>${escapeHtml(pubRes.platforms.map((p) => p.toUpperCase()).join(', '))}</b>\n` +
                 `👤 Профиль: <code>${escapeHtml(pubRes.profile)}</code>\n` +
                 (pubRes.platforms.includes('instagram')
@@ -2922,7 +2986,7 @@ export function createTelegramBot() {
 
     if (parts[0] !== 'mod') return;
 
-    const action = parts[1];
+    const action = parts[1] === 'multiply' ? 'approve' : parts[1];
     const itemId = Number.parseInt(parts[2], 10);
     const item = getItemById(itemId);
 
@@ -2940,16 +3004,79 @@ export function createTelegramBot() {
       await ctx.answerCallbackQuery({ text: 'Сначала выбери профиль «' + profileName(chatId, item.profile_id || '') + '».', show_alert: true });
       return;
     }
+    if (parts[1] === 'multiply' && (!isTmmAllowedChat(chatId) || !usesTmm(item) || !isTmmAllowedChat(item.assigned_to || chatId))) {
+      return ctx.answerCallbackQuery({text:'Для этого ролика MULTIPLY ×3 недоступен.',show_alert:true});
+    }
     if (tmmJobs.has(itemId)) {
       return ctx.answerCallbackQuery({text:'Три версии уже готовятся.'});
+    }
+    if (['approve','single','download','versions','open'].includes(action) && outdatedStandard(item)) {
+      await ctx.answerCallbackQuery({text:'Это старый Playerok. Сначала обнови монтаж.'});
+      return ctx.reply('Ролик #' + itemId + ' собран со старым баннером. Нужен новый предпросмотр.',{reply_markup:new InlineKeyboard().text('🔄 Обновить Playerok','mod:offer:'+itemId+':playerok_standard')});
+    }
+    if (action === 'mov') {
+      const files=approvedVersions(item);
+      if (!isTmmAllowedChat(chatId) || files.length!==3 || String(item.assigned_to||chatId)!==chatId)
+        return ctx.answerCallbackQuery({text:'Нужны доступ TMM и три одобренные версии.',show_alert:true});
+      const key='mov_device_'+styleKey(chatId);
+      const d=Number(parts[3]??getSetting(key,'0')), g=Number(parts[4]??0);
+      if (!devices[d] || !places[g]) return ctx.answerCallbackQuery({text:'Открой меню заново.'});
+      if (parts.length<6) {
+        const menu=movMenu(itemId,d,g);
+        await ctx.answerCallbackQuery();
+        if (parts.length===3) return ctx.reply(menu.text,{reply_markup:menu.reply_markup});
+        return ctx.editMessageText(menu.text,{reply_markup:menu.reply_markup}).catch(()=>{});
+      }
+      const n=Number(parts[5]);
+      const selected=n===3?files:[files[n]];
+      if (selected.some(f=>!f || !fs.existsSync(f.path)))
+        return ctx.answerCallbackQuery({text:'Исходный MP4 недоступен.',show_alert:true});
+      setSetting(key,String(d));
+      const job=(async()=>{
+        const dir=await fs.promises.mkdtemp(path.join(os.tmpdir(),'tmm-mov-'));
+        try {
+          for (const file of selected) {
+            try {
+              const out=await runSerializedRender(()=>exportMov(file,dir,d,g));
+              await ctx.replyWithDocument(new InputFile(out),{caption:'#'+itemId+' · '+file.label+' · HEVC · '+devices[d].name+' · '+places[g][0]});
+            } catch(err) {
+              console.error('[MOV]',itemId,file.id,err.message.slice(-250));
+              await ctx.reply('Ошибка экспорта или доставки MOV · '+file.label+'. Можно повторить отдельно. MP4 сохранён.');
+            }
+          }
+        } finally { await fs.promises.rm(dir,{recursive:true,force:true}); }
+      })().catch(err=>console.error('[MOV]',itemId,err.message)).finally(()=>tmmJobs.delete(itemId));
+      tmmJobs.set(itemId,job);
+      return ctx.answerCallbackQuery({text:'Готовлю MOV. Пришлю файлом в этот чат.'});
+    }
+    if (action === 'open') {
+      const n=Number(parts[3]);
+      const file=approvedVersions(item)[n-1];
+      if (!file || !fs.existsSync(file.path)) return ctx.answerCallbackQuery({text:'Файл недоступен',show_alert:true});
+      await ctx.answerCallbackQuery({text:'Открываю версию '+n});
+      const keyboard=new InlineKeyboard()
+        .text('📥 Скачать MP4','mod:download:'+itemId+':'+n)
+        .text('🚀 Выложить','ap:pub:'+itemId+':'+n+':opened');
+      return ctx.replyWithVideo(new InputFile(file.path),{
+        supports_streaming:true, caption:'#'+itemId+' · '+n+'/3 · '+file.label, reply_markup:keyboard
+      }).catch(()=>ctx.reply('Не удалось открыть видео. Можно скачать MP4 отдельно.',{
+        reply_markup:new InlineKeyboard().text('📥 Скачать MP4','mod:download:'+itemId+':'+n)
+      }));
+    }
+    if (action === 'download') {
+      const file=approvedVersions(item)[Number(parts[3])-1];
+      if (!file || !fs.existsSync(file.path)) return ctx.answerCallbackQuery({text:'Файл недоступен',show_alert:true});
+      await ctx.answerCallbackQuery({text:'Отправляю MP4 в этот чат'});
+      return ctx.replyWithDocument(new InputFile(file.path),{caption:file.label+' · #'+itemId})
+        .catch(()=>ctx.reply('Не удалось отправить файл. Попробуй ещё раз.'));
     }
     if (action === 'versions') {
       if (!approvedVersions(item).length) return ctx.answerCallbackQuery({text:'Сначала одобри монтаж.'});
       await ctx.answerCallbackQuery({text:'Отправляю сохранённые версии…'});
-      await sendTmmVideos(ctx, item).catch(() => ctx.reply('Не удалось отправить альбом. Проверь доступность файлов и повтори.'));
+      await sendTmmVideos(ctx, item).catch(() => ctx.reply('Не удалось отправить альбом. Открой нужную версию отдельно.',{reply_markup:tmmKeyboard(itemId)}));
       return;
     }
-    if (item.status === 'rejected' || (['approve', 'reject'].includes(action) && item.status !== 'pending_mod')) {
+    if (item.status === 'rejected' || (['approve', 'single', 'reject'].includes(action) && item.status !== 'pending_mod')) {
       await ctx.answerCallbackQuery({ text: 'Решение по этому ролику уже принято.' });
       return;
     }
@@ -2981,8 +3108,8 @@ export function createTelegramBot() {
       return;
     }
 
-    if (action === 'approve') {
-      if (usesTmm(item)) {
+    if (action === 'approve' || action === 'single') {
+      if (action === 'approve' && usesTmm(item) && isTmmAllowedChat(item.assigned_to || chatId)) {
         // Keep Telegram polling responsive. Only one FFmpeg job runs at a time.
         const job = approveTmm(ctx, item, chatId)
           .catch(error => console.error('[TMM] Approval failed', item.id, error.message))
@@ -2992,16 +3119,16 @@ export function createTelegramBot() {
         return;
       }
       try {
-        const approved = await approveAndStageForPublish(item);
-        const donor = recordDonorDecision(chatId, approved, action);
-        await ctx.answerCallbackQuery({ text: '✅ Одобрено и сохранено в data/approved!' }).catch(() => {});
+        const approved = await approveAndStageForPublish({...item,render_options:JSON.stringify({...JSON.parse(item.render_options || '{}'),tmm:false})});
+        const donor = recordDonorDecision(chatId, approved, 'approve');
+        await ctx.answerCallbackQuery({ text: '✅ Одобрено одно видео. Публикации не было.' }).catch(() => {});
         await ctx.editMessageCaption({
           caption: buildItemCaption(
             approved,
-            `✅ <b>ОДОБРЕНО</b> → <code>${escapeHtml(path.basename(approved.approved_path))}</code>` +
+            '✅ Одобрено одно видео. Оно в этом сообщении.' +
               (donor ? `\n${donor.message}` : '')
           ),
-          parse_mode: 'HTML',
+          parse_mode: 'HTML', reply_markup:new InlineKeyboard().text('📤 Настроить публикацию','ap:pub:'+itemId),
         }).catch(() => {});
         if (donor) continuePickup(ctx, donor.options);
       } catch (err) {

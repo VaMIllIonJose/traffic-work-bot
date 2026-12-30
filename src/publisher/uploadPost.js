@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { getSetting, setSetting } from '../db.js';
-import { safeInstagramCaption, TMM_COMMENT } from './instagramCopy.js';
+import { canUseFirstComment, safeInstagramCaption, TMM_COMMENT } from './instagramCopy.js';
 
 const UPLOAD_POST_URL = 'https://api.upload-post.com/api/upload';
 
@@ -22,7 +22,7 @@ export function getUserAutopostConfig(chatId) {
     apiKey: String(parsed.apiKey || '').trim(),
     profile: String(parsed.profile || '').trim(),
     platforms: Array.isArray(parsed.platforms) && parsed.platforms.length ? parsed.platforms : ['youtube'],
-    igTmmComment: parsed.igTmmComment === true,
+    igTmmComment: canUseFirstComment(id) && parsed.igTmmComment === true,
     enabled: Boolean(parsed.enabled),
     scheduleHours: Array.isArray(parsed.scheduleHours) ? parsed.scheduleHours : [12, 16, 20],
     category: parsed.category || 'memes',
@@ -121,6 +121,10 @@ export async function publishVideoViaUploadPost({
     // non-json response
   }
 
+  if (json?.success === false || Object.values(json?.results || {}).some(r => r?.success === false)) {
+    throw new Error('Upload-Post сообщил об ошибке. Проверьте результат по каждой площадке перед повтором.');
+  }
+  if (!json || typeof json !== 'object') throw new Error('Нет подтверждения от Upload-Post. Проверь историю перед повтором.');
   if (!res.ok) {
     throw new Error(
       `Upload-Post HTTP ${res.status}: ${json?.message || json?.error || text.slice(0, 220)}`

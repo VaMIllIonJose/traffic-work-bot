@@ -70,7 +70,7 @@ async function fixture() {
 
 test('Telegram offline: clean cover, approval, album retry and exact version selection',async t=>{
   const uid='801',chat={id:801,type:'private',first_name:'Test'};
-  const {bot,waitForTmm}=createTelegramBot();
+  const {bot,waitForTmm,sendItemForModeration}=createTelegramBot();
   bot.botInfo={id:100,is_bot:true,first_name:'Test',username:'offline_bot'};
   const events=[],forms=[];
   let failUpload=true;
@@ -101,11 +101,17 @@ test('Telegram offline: clean cover, approval, album retry and exact version sel
   const make=path=>createItem({sourceId:'local',assignedTo:uid,externalId:path,renderedPath:path,templateId:'triple_circle',
       renderOptions:{tmm:true,hookPosition:'top',playerokLayout:true,actualOffer:'standard'}});
   const item=make(input);
+  await sendItemForModeration(uid,item);
+  const keys=events.at(-1).reply_markup.inline_keyboard.flat();
+  assert.match(events.at(-1).caption,/MULTIPLY ×3/);
+  const multiply=keys.find(k=>k.text.includes('Уникализировать')).callback_data;
+  assert.equal(multiply,'mod:multiply:'+item.id);
+  assert.equal(keys[0].callback_data,'mod:single:'+item.id);
   setSetting('autopost_cfg_'+uid,JSON.stringify({profile:'offline',apiKey:'offline',platforms:['instagram']}));
   const pub='ap:pub:'+item.id;
   await tap(pub);
   assert.equal(forms.length,0);
-  await tap('mod:approve:'+item.id);
+  await tap(multiply);
   await tap('mod:approve:'+item.id);
   await tap('mod:reject:'+item.id);
   await waitForTmm(item.id);
@@ -113,28 +119,76 @@ test('Telegram offline: clean cover, approval, album retry and exact version sel
   assert.equal(approved.status,'approved');
   assert.equal(events.filter(x=>x.method==='sendMediaGroup').length,1);
   assert.ok(events.some(x=>x.text?.includes('Повтори получение')));
+  const menu=events.at(-1).reply_markup.inline_keyboard;
+  assert.deepEqual(menu[1].map(k=>k.text),['Открыть 1','Открыть 2','Открыть 3']);
+  assert.ok(!menu.flat().some(k=>k.callback_data.startsWith('ap:')));
+  await tap(pub+':1');
+  assert.equal(events.at(-1).method,'sendVideo');
+  assert.equal(forms.length,0);
   await tap('mod:versions:'+item.id);
   const albums=events.filter(x=>x.method==='sendMediaGroup');
   assert.equal(albums.length,2);
   assert.equal(albums[1].media.length,3);
+  await tap('mod:mov:'+item.id);
+  assert.match(events.at(-1).text,/Без гео/);
+  await tap('mod:mov:'+item.id+':1:1');
+  assert.match(events.at(-1).text,/Лос-Анджелес/);
+  await tap('mod:mov:'+item.id+':1:1:0');
+  await waitForTmm(item.id);
+  assert.equal(events.at(-1).method,'sendDocument');
+  assert.match(events.at(-1).caption,/HEVC/);
   assert.equal(forms.length,0);
   const versions=approvedVersions(approved);
   const metadata=JSON.parse(fs.readFileSync(path.join(dir,'video_00001_triple_circle.json'),'utf8'));
   assert.equal(metadata.tmm.versions.length,3);
   for(const [i,v] of versions.entries()){
     const data=await probeVideo(v.path);
+    if (v.id==='teaser') {
+      const count=file=>Number(execFileSync(CONFIG.ffprobeBin,['-v','error','-select_streams','v:0',
+        '-show_entries','stream=nb_frames','-of','csv=p=0',file],{encoding:'utf8'}).trim());
+      const frames=count(input);
+      assert.equal(count(v.path),frames+Math.min(33,Math.round(frames*.3)));
+    }
     checkOpening(v.path,true);
     assert.equal(data.hasAudio,true);
     assert.equal(data.width,1080);
     assert.equal(data.height,1920);
     if(i>0)assert.ok(data.duration>3.5);
     assert.equal(metadata.tmm.versions[i].file,path.relative(dir,v.path).replaceAll('\\','/'));
-    await tap(pub+':'+(i+1));
+    await tap(menu[1][i].callback_data);
+    const preview=events.at(-1);
+    assert.equal(preview.method,'sendVideo');
+    assert.ok(preview.caption.includes(v.label));
+    assert.equal(forms.length,i);
+    const [download,publish]=preview.reply_markup.inline_keyboard[0];
+    await tap(download.callback_data);
+    assert.equal(events.at(-1).method,'sendDocument');
+    await tap(publish.callback_data);
+    assert.equal(forms.length,i);
+    await tap(events.at(-1).reply_markup.inline_keyboard[0][0].callback_data);
     assert.equal(forms[i].get('video').name,v.id+'.mp4');
     assert.doesNotMatch(forms[i].get('instagram_title'),/[а-яё]/iu);
   }
   await tap(pub+':4');
   assert.equal(forms.length,3);
+  const other=path.join(dir,'other.mp4');
+  fs.copyFileSync(input,other);
+  const simple=make(other);
+  await tap('mod:single:'+simple.id);
+  assert.equal(getItemById(simple.id).status,'approved');
+  assert.equal(approvedVersions(getItemById(simple.id)).length,0);
+  const guest={...chat,id:802};
+  setSetting('allowed_users',JSON.stringify({'802':'Guest'}));
+  const free=createItem({sourceId:'local',assignedTo:'802',externalId:'free',renderedPath:input,templateId:'triple_circle'});
+  await sendItemForModeration('802',free,{skipAdminNotify:true});
+  const guestKeys=events.at(-1).reply_markup.inline_keyboard.flat();
+  assert.ok(!guestKeys.some(k=>k.callback_data.startsWith('mod:multiply')));
+  await tap('mod:multiply:'+free.id,guest);
+  assert.equal(getItemById(free.id).status,'pending_mod');
+  await tap(guestKeys.find(k=>k.text.includes('PRO')).callback_data,guest);
+  assert.match(events.at(-1).text,/30 дней/);
+  await tap(guestKeys[0].callback_data,guest);
+  assert.equal(getItemById(free.id).status,'approved');
   const bad=make(path.join(dir,'missing.mp4'));
   await tap('mod:approve:'+bad.id);
   await waitForTmm(bad.id);

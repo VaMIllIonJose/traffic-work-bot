@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PATHS } from '../config.js';
 import { updateItem } from '../db.js';
-import { instagramCaption, TMM_COMMENT } from './instagramCopy.js';
+import { canUseFirstComment, instagramCaption, TMM_COMMENT } from './instagramCopy.js';
 import { makeTmmPack, tmmContact, TMM_VARIANTS } from '../video/tmm.js';
 
 export function usesTmm(item) {
@@ -67,7 +67,8 @@ export async function approveAndStageForPublish(item) {
     platforms: {
       youtube: { status: 'queued', title: item.caption || 'Прикол дня #shorts' },
       tiktok: { status: 'queued', caption: item.caption || '#приколы #юмор #рекомендации' },
-      instagram: { status: 'queued', caption: instagramCaption(item), suggestedFirstComment: TMM_COMMENT },
+      instagram: { status: 'queued', caption: instagramCaption(item),
+        ...(canUseFirstComment(item.assigned_to) ? { suggestedFirstComment: TMM_COMMENT } : {}) },
     },
   };
 
@@ -76,5 +77,6 @@ export async function approveAndStageForPublish(item) {
   return updateItem(item.id, {
     status: 'approved',
     approved_path: videoDest,
+    render_options: item.render_options || '{}',
   });
 }

@@ -1,3 +1,11 @@
+import { CONFIG } from '../config.js';
+
+// Independent of paid access, unlimited quotas and TMM export permissions.
+export function canUseFirstComment(chatId) {
+  const id = String(chatId ?? '').trim();
+  return id === '8349464872' || id === String(CONFIG.adminChatId || '7811283320');
+}
+
 // Proven clean Japanese whitewash caption used across top-performing Reels donors.
 const PROVEN_JAPANESE_CAPTION =
   '買ってもらえなかったお菓子のバーコードを見たこの子、そこから急に動きが速くなった。';
@@ -15,11 +23,14 @@ export function safeInstagramCaption(value) {
     ? text : instagramCaption();
 }
 
-export function instagramPreview(item) {
-  return [
+export function instagramPreview(item, recipient = item?.assigned_to) {
+  const lines = [
     '<b>🇯🇵 Описание Reels</b>',
     `<code>${instagramCaption(item)}</code>`,
+  ];
+  if (canUseFirstComment(recipient)) lines.push(
     '<b>💬 Первый комментарий TMM</b>',
     `<code>${TMM_COMMENT}</code>`,
-  ].join('\n');
+  );
+  return lines.join('\n');
 }

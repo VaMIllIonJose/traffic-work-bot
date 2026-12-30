@@ -46,7 +46,7 @@ async function main() {
     `🎨 Шаблон: <code>${updated.template_id}</code>\n` +
     (renderInfo.bannerPath ? `🏷 Баннер: <code>${renderInfo.bannerPath.split(/[\\/]/).pop()}</code>\n` : '') +
     (updated.url ? `🔗 ${updated.url}\n` : '') +
-    instagramPreview(updated);
+    instagramPreview(updated, CONFIG.adminChatId);
 
   await bot.api.sendVideo(CONFIG.adminChatId, new InputFile(updated.rendered_path), {
     caption,

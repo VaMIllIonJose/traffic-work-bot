@@ -4,6 +4,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { CONFIG, PATHS } from '../config.js';
 import { probeVideo } from './probe.js';
+import { getStandardLayout } from '../offers/bannerLayout.js';
 
 const run = promisify(execFile);
 export const TMM_VARIANTS = [
@@ -306,7 +307,7 @@ function timeline(seconds, variant) {
   const clip = Math.round(Math.min(variant === 1 ? 1.1 : 1.8, seconds * 0.3) * 30) / 30;
   // Tease the moment without giving away the ending. Skip the final few frames on replay.
   const beforeEnd = variant === 1 ? Math.min(1.25, seconds * .13) : Math.min(.25, seconds * .03);
-  const start = Math.max(0, seconds - clip - beforeEnd);
+  const start = variant === 1 ? Math.round((seconds-clip)*15)/30 : Math.max(0, seconds - clip - beforeEnd);
   const speed = variant === 2 ? .75 : 1;
   return { start, clip, speed, duration: seconds + (variant === 0 ? 0 : clip / speed) };
 }
@@ -327,10 +328,26 @@ async function encode(input, output, meta, index, template, options, contact, cw
       '[1:v]setpts=(PTS-STARTPTS)/' + speed + '[cut]');
     if (index === 1) {
       // Insert the teaser AFTER the bare cover. Do not replay the cover at the join.
-      filters.push('[main]fps=30,split=2[head][rest]',
+      const layout = template==='triple_circle' && options.playerokLayout &&
+        getStandardLayout(template,{offer:'playerok',mode:'standard',bannerPath:''},options.hookPosition==='top');
+      const frames = Math.round(30 * meta.duration) + Math.round(30 * clip);
+      filters.push(layout ? '[main]fps=30,split=3[head][rest][back]' : '[main]fps=30,split=2[head][rest]',
         '[head]trim=end_frame=1,setpts=PTS-STARTPTS[cover]',
         '[rest]trim=start_frame=1,setpts=PTS-STARTPTS[body]',
-        '[cover][cut][body]concat=n=3:v=1:a=0,settb=1/30,setpts=N[edit]');
+        '[cover][cut][body]concat=n=3:v=1:a=0,settb=1/30,setpts=N,tpad=stop_mode=clone:stop=2,fps=30,trim=end_frame='+frames+(layout?'[story]':'[edit]'));
+      if (layout) {
+        // Keep the background and ad on one continuous timeline through the cut.
+        const y=layout.circleY;
+        const mask=Buffer.alloc(920*920);
+        for(let j=0;j<920;j++) for(let x=0;x<920;x++)
+          mask[j*920+x]=Math.max(0,Math.min(255,(460-Math.hypot(x-459.5,j-459.5))*255));
+        await fs.writeFile(path.join(cwd,'circle.pgm'),Buffer.concat([Buffer.from('P5\n920 920\n255\n'),mask]));
+        filters.push('[back]settb=1/90000,setpts=PTS*'+duration/meta.duration+',fps=30,tpad=stop_mode=clone:stop=2,trim=end_frame='+frames+'[scene]',
+          'movie=circle.pgm,format=gray,loop=loop=-1:size=1:start=0,fps=30[alpha]',
+          '[story]crop=920:920:80:'+y+'[inside]',
+          '[inside][alpha]alphamerge=shortest=1[round]',
+          '[scene][round]overlay=80:'+y+':shortest=1[edit]');
+      }
     } else {
       filters.push('[main][cut]concat=n=2:v=1:a=0[edit]');
     }
@@ -357,8 +374,8 @@ async function encode(input, output, meta, index, template, options, contact, cw
   const xmapIdx = maskIdx + 2;
   const ymapIdx = maskIdx + 3;
   sources.push(
-    '-loop', '1', '-t', duration.toFixed(2), '-i', glassAssets.maskPng,
-    '-loop', '1', '-t', duration.toFixed(2), '-i', glassAssets.glassPng,
+    '-loop', '1', '-framerate', '30', '-t', (duration+.2).toFixed(2), '-i', glassAssets.maskPng,
+    '-loop', '1', '-framerate', '30', '-t', (duration+.2).toFixed(2), '-i', glassAssets.glassPng,
     '-f', 'rawvideo', '-pix_fmt', 'gray16le', '-s', `${GLASS_W}x${GLASS_H}`, '-i', glassAssets.xmapRaw,
     '-f', 'rawvideo', '-pix_fmt', 'gray16le', '-s', `${GLASS_W}x${GLASS_H}`, '-i', glassAssets.ymapRaw,
   );
@@ -367,7 +384,7 @@ async function encode(input, output, meta, index, template, options, contact, cw
   const enableExpr = `enable='gte(t,${begin.toFixed(3)})'`;
   const frameUniqFilter = `eq=${uniq.eq},noise=${uniq.noise}`;
   filters.push(
-    `[${video}]fps=30,split=2[vbase][vforglass]`,
+    `[${video}]fps=30,tpad=stop_mode=clone:stop=2,trim=end_frame=${Math.round(duration*30)},split=2[vbase][vforglass]`,
     `[vforglass]crop=${GLASS_W}:${GLASS_H}:${px}:${py},format=rgb24[gcrop]`,
     `[${xmapIdx}:v]loop=loop=-1:size=1:start=0,setpts=PTS-STARTPTS[xm]`,
     `[${ymapIdx}:v]loop=loop=-1:size=1:start=0,setpts=PTS-STARTPTS[ym]`,
@@ -411,7 +428,7 @@ async function encode(input, output, meta, index, template, options, contact, cw
   return { ...TMM_VARIANTS[index], file: path.basename(output), duration: result.duration };
 }
 
-export async function makeTmmPack({ inputPath, dir, template, options = {}, contact = tmmContact() }) {
+export async function makeTmmPack({ inputPath, dir, template, options = {}, contact = tmmContact(), only }) {
   const input = path.resolve(inputPath);
   const meta = await probeVideo(input);
   if (!meta.duration || meta.duration < 1 || meta.width !== 1080 || meta.height !== 1920) {
@@ -423,6 +440,7 @@ export async function makeTmmPack({ inputPath, dir, template, options = {}, cont
   const files = [];
   try {
     for (const [index, spec] of TMM_VARIANTS.entries()) {
+      if (only && only !== spec.id) continue;
       const output = path.join(cwd, spec.id + '.mp4');
       files.push(await encode(input, output, meta, index, template, options, contact, cwd, glassAssets));
     }

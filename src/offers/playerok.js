@@ -120,7 +120,8 @@ export function decidePlayerokBanner(videoDurationSec, offerMode = 'playerok_aut
   }
 
   if (standardFiles.length > 0) {
-    const file = getPinnedPlayerokStandard() || pickBanner(standardFiles, 'playerok_standard_idx');
+    const file = getPinnedPlayerokStandard();
+    if (!file) throw new Error('Установите закреплённый баннер ' + PINNED_PLAYEROK_STANDARD);
     return {
       offer: 'playerok',
       mode: 'standard',
