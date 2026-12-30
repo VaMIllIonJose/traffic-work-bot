@@ -36,8 +36,10 @@ export function tmmLayout(template, options = {}) {
   if (!['triple_circle', 'triple_square'].includes(template)) {
     return { x, y: 1340, w, h, r: GLASS_R, wide: false, pill: true };
   }
-  // Never cover the top hook strip: always float the Liquid Glass pill below the circle/Playerok.
-  if (options.playerokLayout) return { x, y: 1524, w, h, r: GLASS_R, wide: false, pill: true };
+  // Never cover the top or bottom hook strip: float the Liquid Glass pill cleanly below all text/banners.
+  if (options.playerokLayout) {
+    return { x, y: above ? 1524 : 1605, w, h, r: GLASS_R, wide: false, pill: true };
+  }
   if (above) return { x, y: 1264, w, h, r: GLASS_R, wide: false, pill: true };
   return { x, y: 1276, w, h, r: GLASS_R, wide: false, pill: true };
 }
