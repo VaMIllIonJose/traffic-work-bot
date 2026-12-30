@@ -8,9 +8,9 @@ import { getStandardLayout } from '../offers/bannerLayout.js';
 
 const run = promisify(execFile);
 export const TMM_VARIANTS = [
-  { id: 'classic', label: 'Классика' },
-  { id: 'teaser', label: 'Тизер в начале' },
-  { id: 'replay', label: 'Замедленный повтор' },
+  { id: 'classic', label: 'Версия 1' },
+  { id: 'teaser', label: 'Версия 2' },
+  { id: 'replay', label: 'Версия 3' },
 ];
 
 const GLASS_W = 780;
@@ -303,17 +303,13 @@ export function tmmOverlay({ duration, template, options, variant, contact = tmm
     '[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n' + events.join('\n') + '\n';
 }
 
-function timeline(seconds, variant) {
-  const clip = Math.round(Math.min(variant === 1 ? 1.1 : 1.8, seconds * 0.3) * 30) / 30;
-  // Tease the moment without giving away the ending. Skip the final few frames on replay.
-  const beforeEnd = variant === 1 ? Math.min(1.25, seconds * .13) : Math.min(.25, seconds * .03);
-  const start = variant === 1 ? Math.round((seconds-clip)*15)/30 : Math.max(0, seconds - clip - beforeEnd);
-  const speed = variant === 2 ? .75 : 1;
-  return { start, clip, speed, duration: seconds + (variant === 0 ? 0 : clip / speed) };
+function timeline(seconds) {
+  // Keep original video structure and duration intact across all 3 uniquely encoded versions.
+  return { start: 0, clip: 0, speed: 1, duration: seconds };
 }
 
 async function encode(input, output, meta, index, template, options, contact, cwd, glassAssets) {
-  const { start, clip, speed, duration } = timeline(meta.duration, index);
+  const { duration } = timeline(meta.duration);
   const { x: px, y: py } = tmmLayout(template, options);
   const begin = Math.max(0.1, duration - Math.min(3.4, duration * 0.83));
   const ass = 'tmm-' + index + '.ass';
@@ -321,58 +317,14 @@ async function encode(input, output, meta, index, template, options, contact, cw
 
   const sources = ['-i', input];
   const filters = [];
-  let video = '0:v', audio = '0:a:0';
-  if (index) {
-    sources.push('-ss', start.toFixed(5), '-t', clip.toFixed(5), '-i', input);
-    filters.push('[0:v]setpts=PTS-STARTPTS[main]',
-      '[1:v]setpts=(PTS-STARTPTS)/' + speed + '[cut]');
-    if (index === 1) {
-      // Insert the teaser AFTER the bare cover. Do not replay the cover at the join.
-      const layout = template==='triple_circle' && options.playerokLayout &&
-        getStandardLayout(template,{offer:'playerok',mode:'standard',bannerPath:''},options.hookPosition==='top');
-      const frames = Math.round(30 * meta.duration) + Math.round(30 * clip);
-      filters.push(layout ? '[main]fps=30,split=3[head][rest][back]' : '[main]fps=30,split=2[head][rest]',
-        '[head]trim=end_frame=1,setpts=PTS-STARTPTS[cover]',
-        '[rest]trim=start_frame=1,setpts=PTS-STARTPTS[body]',
-        '[cover][cut][body]concat=n=3:v=1:a=0,settb=1/30,setpts=N,tpad=stop_mode=clone:stop=2,fps=30,trim=end_frame='+frames+(layout?'[story]':'[edit]'));
-      if (layout) {
-        // Keep the background and ad on one continuous timeline through the cut.
-        const y=layout.circleY;
-        const mask=Buffer.alloc(920*920);
-        for(let j=0;j<920;j++) for(let x=0;x<920;x++)
-          mask[j*920+x]=Math.max(0,Math.min(255,(460-Math.hypot(x-459.5,j-459.5))*255));
-        await fs.writeFile(path.join(cwd,'circle.pgm'),Buffer.concat([Buffer.from('P5\n920 920\n255\n'),mask]));
-        filters.push('[back]settb=1/90000,setpts=PTS*'+duration/meta.duration+',fps=30,tpad=stop_mode=clone:stop=2,trim=end_frame='+frames+'[scene]',
-          'movie=circle.pgm,format=gray,loop=loop=-1:size=1:start=0,fps=30[alpha]',
-          '[story]crop=920:920:80:'+y+'[inside]',
-          '[inside][alpha]alphamerge=shortest=1[round]',
-          '[scene][round]overlay=80:'+y+':shortest=1[edit]');
-      }
-    } else {
-      filters.push('[main][cut]concat=n=2:v=1:a=0[edit]');
-    }
-    if (meta.hasAudio) {
-      filters.push('[0:a]asetpts=PTS-STARTPTS[maina]',
-        '[1:a]asetpts=PTS-STARTPTS,atempo=' + speed + ',apad,atrim=duration=' + (clip / speed).toFixed(5) +
-        ',afade=t=in:d=0.025,afade=t=out:st=' + (clip / speed - .04).toFixed(5) + ':d=0.04[cuta]');
-      if (index === 1) {
-        filters.push('[maina]asplit=2[ah][ar]',
-          '[ah]atrim=end=0.033333,asetpts=PTS-STARTPTS[covera]',
-          '[ar]atrim=start=0.033333,asetpts=PTS-STARTPTS[bodya]',
-          '[covera][cuta][bodya]concat=n=3:v=0:a=1[mix]');
-      } else {
-        filters.push('[maina][cuta]concat=n=2:v=0:a=1[mix]');
-      }
-      audio = '[mix]';
-    }
-    video = 'edit';
-  }
+  const video = '0:v';
+  const audio = '0:a:0';
 
   // Liquid Glass inputs: mask, borderless glass RGBA, xmap, ymap
-  const maskIdx = index ? 2 : 1;
-  const glassIdx = maskIdx + 1;
-  const xmapIdx = maskIdx + 2;
-  const ymapIdx = maskIdx + 3;
+  const maskIdx = 1;
+  const glassIdx = 2;
+  const xmapIdx = 3;
+  const ymapIdx = 4;
   sources.push(
     '-loop', '1', '-framerate', '30', '-t', (duration+.2).toFixed(2), '-i', glassAssets.maskPng,
     '-loop', '1', '-framerate', '30', '-t', (duration+.2).toFixed(2), '-i', glassAssets.glassPng,

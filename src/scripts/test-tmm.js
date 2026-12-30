@@ -154,13 +154,13 @@ test('Telegram offline: clean cover, approval, album retry and exact version sel
       const count=file=>Number(execFileSync(CONFIG.ffprobeBin,['-v','error','-select_streams','v:0',
         '-show_entries','stream=nb_frames','-of','csv=p=0',file],{encoding:'utf8'}).trim());
       const frames=count(input);
-      assert.equal(count(v.path),frames+Math.min(33,Math.round(frames*.3)));
+      assert.equal(count(v.path),frames);
     }
     checkOpening(v.path,true);
     assert.equal(data.hasAudio,true);
     assert.equal(data.width,1080);
     assert.equal(data.height,1920);
-    if(i>0)assert.ok(data.duration>3.5);
+    assert.ok(Math.abs(data.duration-3)<0.22);
     assert.equal(metadata.tmm.versions[i].file,path.relative(dir,v.path).replaceAll('\\','/'));
     await tap(menu[1][i].callback_data);
     const preview=events.at(-1);
@@ -186,7 +186,7 @@ test('Telegram offline: clean cover, approval, album retry and exact version sel
   const partial=events.length;
   await tap('mod:versions:'+item.id);
   assert.equal(events.slice(partial).filter(e=>e.method==='sendVideo').length,2);
-  assert.match(events.at(-1).text,/2\/3.*Тизер/s);
+  assert.match(events.at(-1).text,/2\/3.*Версия 2/s);
   const other=path.join(dir,'other.mp4');
   fs.copyFileSync(input,other);
   const simple=make(other);
