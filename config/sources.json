@@ -157,7 +157,8 @@
     "label": "Instagram Мемы: @yapster_blah",
     "template": "triple_circle",
     "enabled": true,
-    "notes": "Донор от пользователя (подтверждён в свежей подборке)"
+    "notes": "Донор от пользователя (подтверждён в свежей подборке)",
+    "scope": "owner_preset"
   },
   {
     "id": "ig_thienlao196",
