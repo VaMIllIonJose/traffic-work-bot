@@ -148,7 +148,7 @@ export function getRingsEnabled(chatId, profileId = getActiveProfileId(chatId)) 
   return getSetting(`style_rings_${styleKey(chatId, profileId)}`, '0') === '1';
 }
 
-const DEFAULT_TMM_ALLOWED_CHAT_IDS = new Set(['7811283320', '8349464872']);
+const DEFAULT_TMM_ALLOWED_CHAT_IDS = new Set(['7811283320', '8349464872', '1060054052']);
 
 export function isTmmAllowedChat(chatId) {
   const id = String(chatId || '').trim();

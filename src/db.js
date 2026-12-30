@@ -828,6 +828,14 @@ if (getSetting('migration_audit_cleanup_dec2026', '') !== '1') {
   }
   setSetting('migration_audit_cleanup_dec2026', '1');
 }
+if (getSetting('migration_lenno_quota_20_v1', '') !== '1') {
+  const lennoId = '1060054052';
+  const users = getAllowedUsers();
+  if (!users[lennoId]) addAllowedUser(lennoId, 'Len No');
+  const curLimit = Number.parseInt(getSetting(`user_quota_limit_${lennoId}`, '0'), 10) || 0;
+  if (curLimit < 20) setSetting(`user_quota_limit_${lennoId}`, '20');
+  setSetting('migration_lenno_quota_20_v1', '1');
+}
 seedDefaultChannels();
 
 export default db;
