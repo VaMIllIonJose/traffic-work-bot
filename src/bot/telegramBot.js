@@ -3094,8 +3094,8 @@ export function createTelegramBot() {
         try {
           for (const file of selected) {
             try {
-              const { outputPath: out, report } = await runSerializedRender(()=>exportMovWithReport(file,dir,d,g));
-              await ctx.replyWithDocument(new InputFile(out),{caption:'#'+itemId+' · '+file.label+' · HEVC · '+devices[d].name+' · '+places[g][0]+'\n'+report});
+              const { outputPath: out } = await runSerializedRender(()=>exportMovWithReport(file,dir,d,g));
+              await ctx.replyWithDocument(new InputFile(out),{caption:'#'+itemId+' · '+file.label+' · HEVC · '+devices[d].name+' · '+places[g][0]+'\n\nВидео выглядят как одно — но это не так. Для площадок каждое из них уникально.'});
             } catch(err) {
               console.error('[MOV]',itemId,file.id,err.message.slice(-250));
               await ctx.reply('Ошибка экспорта или доставки MOV · '+file.label+'. Можно повторить отдельно. MP4 сохранён.');
