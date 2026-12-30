@@ -60,7 +60,7 @@ import {
 import { approveAndStageForPublish, approvedVersions, usesTmm } from '../publisher/interface.js';
 import { PINNED_PLAYEROK_STANDARD } from '../offers/bannerLayout.js';
 import { tmmContact } from '../video/tmm.js';
-import { devices, places, exportMov } from '../video/movExport.js';
+import { devices, places, exportMovWithReport } from '../video/movExport.js';
 import os from 'node:os';
 import { canUseFirstComment, instagramCaption, instagramPreview, TMM_COMMENT } from '../publisher/instagramCopy.js';
 import { pickForDonor, recordDonorDecision, pausedDonors } from './instagramDonor.js';
@@ -3094,8 +3094,8 @@ export function createTelegramBot() {
         try {
           for (const file of selected) {
             try {
-              const out=await runSerializedRender(()=>exportMov(file,dir,d,g));
-              await ctx.replyWithDocument(new InputFile(out),{caption:'#'+itemId+' · '+file.label+' · HEVC · '+devices[d].name+' · '+places[g][0]});
+              const { outputPath: out, report } = await runSerializedRender(()=>exportMovWithReport(file,dir,d,g));
+              await ctx.replyWithDocument(new InputFile(out),{caption:'#'+itemId+' · '+file.label+' · HEVC · '+devices[d].name+' · '+places[g][0]+'\n'+report});
             } catch(err) {
               console.error('[MOV]',itemId,file.id,err.message.slice(-250));
               await ctx.reply('Ошибка экспорта или доставки MOV · '+file.label+'. Можно повторить отдельно. MP4 сохранён.');

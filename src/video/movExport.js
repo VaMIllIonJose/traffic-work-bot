@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import fs from 'node:fs/promises';
@@ -7,48 +8,88 @@ import { probeVideo } from './probe.js';
 
 const run = promisify(execFile);
 export const devices = [
-  { name:'iPhone 13 mini', crf:23, max:6000 },
-  { name:'iPhone 15 Pro', crf:20, max:9000 },
-  { name:'Универсальный', crf:25, max:4500 }
+  { name: 'iPhone 13 mini', crf: 23, max: 6000, make: 'Apple', model: 'iPhone 13 mini', software: '17.5.1', audioRate: 48000, audioBitrate: '128k' },
+  { name: 'iPhone 15 Pro', crf: 20, max: 9000, make: 'Apple', model: 'iPhone 15 Pro', software: '18.1', audioRate: 48000, audioBitrate: '160k' },
+  { name: 'Универсальный', crf: 25, max: 4500, make: '', model: '', software: '', audioRate: 44100, audioBitrate: '112k' },
 ];
 export const places = [
-  ['Без гео',''], ['Лос-Анджелес','+34.0522-118.2437/'],
-  ['Москва','+55.7558+037.6173/'], ['Казань','+55.7961+049.1064/'],
-  ['Дубай','+25.2048+055.2708/'], ['Бали · Денпасар','-08.6500+115.2167/']
+  ['Без гео', ''], ['Лос-Анджелес', '+34.0522-118.2437/'],
+  ['Москва', '+55.7558+037.6173/'], ['Казань', '+55.7961+049.1064/'],
+  ['Дубай', '+25.2048+055.2708/'], ['Бали · Денпасар', '-08.6500+115.2167/'],
 ];
 
+function randomRecentIsoDate() {
+  const daysBack = 3 + Math.floor(Math.random() * 180);
+  const jitterMs = Math.floor(Math.random() * 86_400_000);
+  return new Date(Date.now() - daysBack * 86_400_000 - jitterMs).toISOString().replace(/\.\d{3}Z$/, '.000000Z');
+}
+
+async function shortSha256(filePath) {
+  const buf = await fs.readFile(filePath);
+  return crypto.createHash('sha256').update(buf).digest('hex').slice(0, 10);
+}
+
 export async function exportMov(file, dir, deviceIndex, placeIndex) {
-  const device = devices[deviceIndex];
-  const [city,geo] = places[placeIndex];
+  const { outputPath } = await exportMovWithReport(file, dir, deviceIndex, placeIndex);
+  return outputPath;
+}
+
+export async function exportMovWithReport(file, dir, deviceIndex, placeIndex) {
+  const device = devices[deviceIndex] || devices[0];
+  const [city, geo] = places[placeIndex] || places[0];
   const src = await probeVideo(file.path);
-  const rate = Math.min(device.max, Math.floor(42*8192/src.duration)-200);
+  const srcHash = await shortSha256(file.path);
+  const rate = Math.min(device.max, Math.floor((42 * 8192) / src.duration) - 200);
   if (rate < 550) throw Error('Слишком длинное видео для Telegram');
-  const output = path.join(dir,file.id+'.mov');
-  const chapters = output+'.ffmeta';
-  const end = Math.round(src.duration*1000);
-  const split = end - Math.round(Math.min(3.4,src.duration*.83)*1000);
-  const chapter = (a,b,label) => '[CHAPTER]\nTIMEBASE=1/1000\nSTART='+a+'\nEND='+b+'\ntitle='+label+'\n';
-  await fs.writeFile(chapters,';FFMETADATA1\n'+chapter(0,split,file.label)+chapter(split,end,'TMM'));
+
+  const createdIso = randomRecentIsoDate();
+  const output = path.join(dir, `${file.id}.mov`);
   const tags = {
-    'com.apple.quicktime.software':'TMM',
-    'com.apple.quicktime.creationdate':new Date().toISOString(),
-    'tmm.target_device':device.name, 'tmm.variant':file.id,
-    ...(geo ? {'com.apple.quicktime.location.ISO6709':geo,'com.apple.quicktime.location.name':city} : {})
+    creation_time: createdIso,
+    'com.apple.quicktime.creationdate': createdIso,
+    ...(device.make ? { 'com.apple.quicktime.make': device.make } : {}),
+    ...(device.model ? { 'com.apple.quicktime.model': device.model } : {}),
+    ...(device.software ? { 'com.apple.quicktime.software': device.software } : {}),
+    ...(geo ? { 'com.apple.quicktime.location.ISO6709': geo, 'com.apple.quicktime.location.name': city } : {}),
   };
-  try {
-    await run(CONFIG.ffmpegBin,['-nostdin','-v','error','-y','-i',file.path,'-f','ffmetadata','-i',chapters,
-      '-map','0:v:0','-map','0:a:0?','-map_metadata','-1','-map_metadata:s','-1','-map_chapters','1',
-      '-metadata:c:0','title='+file.label,'-metadata:c:1','title=TMM',
-      '-c:v','libx265','-preset','veryfast','-x265-params','pools=2:frame-threads=2:log-level=error',
-      '-crf',String(device.crf),'-maxrate',rate+'k','-bufsize',rate*2+'k','-tag:v','hvc1',
-      '-pix_fmt','yuv420p','-c:a','aac','-ar','48000','-b:a','128k',
-      '-timecode','00:00:00:00','-movflags','+faststart+use_metadata_tags',
-      ...Object.entries(tags).flatMap(([k,v])=>['-metadata',k+'='+v]),output],{timeout:600000});
-    const out = await probeVideo(output);
-    if (out.codec!=='hevc'||out.width!==src.width||out.height!==src.height||out.hasAudio!==src.hasAudio||
-        Math.abs(out.duration-src.duration)>.15||out.sizeBytes>49000000) throw Error('Ошибка проверки MOV');
-    return output;
-  } finally {
-    await fs.rm(chapters,{force:true});
+
+  await run(
+    CONFIG.ffmpegBin,
+    [
+      '-nostdin', '-v', 'error', '-y', '-i', file.path,
+      '-map', '0:v:0', '-map', '0:a:0?',
+      '-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1',
+      '-c:v', 'libx265', '-preset', 'veryfast', '-x265-params', 'pools=2:frame-threads=2:log-level=error',
+      '-crf', String(device.crf), '-maxrate', `${rate}k`, '-bufsize', `${rate * 2}k`, '-tag:v', 'hvc1',
+      '-pix_fmt', 'yuv420p',
+      '-c:a', 'aac', '-ar', String(device.audioRate), '-b:a', device.audioBitrate,
+      '-movflags', '+faststart+use_metadata_tags',
+      ...(device.make ? ['-metadata:s:v:0', 'handler_name=Core Media Video', '-metadata:s:a:0', 'handler_name=Core Media Audio'] : []),
+      ...Object.entries(tags).flatMap(([k, v]) => ['-metadata', `${k}=${v}`]),
+      output,
+    ],
+    { timeout: 600_000 }
+  );
+
+  const out = await probeVideo(output);
+  if (
+    out.codec !== 'hevc' ||
+    out.width !== src.width ||
+    out.height !== src.height ||
+    out.hasAudio !== src.hasAudio ||
+    Math.abs(out.duration - src.duration) > 0.15 ||
+    out.sizeBytes > 49_000_000
+  ) {
+    throw Error('Ошибка проверки MOV');
   }
+  const outHash = await shortSha256(output);
+  const report = [
+    `Кодек: ${src.codec} → ${out.codec} (hvc1)`,
+    `Длина: ${src.duration.toFixed(2)}с → ${out.duration.toFixed(2)}с (без изменений)`,
+    `Вес: ${(src.sizeBytes / 1048576).toFixed(2)} → ${(out.sizeBytes / 1048576).toFixed(2)} МБ`,
+    `Аудио: AAC ${device.audioRate / 1000} kHz / ${device.audioBitrate}`,
+    `Дата: ${createdIso.slice(0, 10)} | Хеш: ${srcHash} → ${outHash}`,
+  ].join('\n');
+
+  return { outputPath: output, report, src, out, createdIso, srcHash, outHash };
 }
