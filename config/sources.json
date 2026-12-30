@@ -278,7 +278,8 @@
     "label": "Instagram Мемы: @nuggets.krug",
     "template": "triple_circle",
     "enabled": true,
-    "notes": "Донор кружков от пользователя (Monid.ai без cookies)"
+    "notes": "Донор кружков от пользователя (Monid.ai без cookies)",
+    "scope": "owner_preset"
   },
   {
     "id": "ig_vikushii66",
@@ -838,5 +839,93 @@
     "template": "triple_circle",
     "enabled": true,
     "notes": "owner_preset (пачка 30.12)"
+  },
+  {
+    "id": "ig_boriscinov",
+    "type": "instagram",
+    "scope": "owner_preset",
+    "category": "memes",
+    "target": "https://www.instagram.com/boriscinov/reels/",
+    "label": "@boriscinov",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "owner_preset (пачка 30.12 #2)"
+  },
+  {
+    "id": "ig_andrewpatterson1943",
+    "type": "instagram",
+    "scope": "owner_preset",
+    "category": "memes",
+    "target": "https://www.instagram.com/andrewpatterson1943/reels/",
+    "label": "@andrewpatterson1943",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "owner_preset (пачка 30.12 #2)"
+  },
+  {
+    "id": "ig_pisidro_gordin",
+    "type": "instagram",
+    "scope": "owner_preset",
+    "category": "memes",
+    "target": "https://www.instagram.com/pisidro_gordin/reels/",
+    "label": "@pisidro_gordin",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "owner_preset (пачка 30.12 #2)"
+  },
+  {
+    "id": "ig_kamyshektv",
+    "type": "instagram",
+    "scope": "owner_preset",
+    "category": "memes",
+    "target": "https://www.instagram.com/kamyshektv/reels/",
+    "label": "@kamyshektv",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "owner_preset (пачка 30.12 #2)"
+  },
+  {
+    "id": "ig_aura_farming_kryg",
+    "type": "instagram",
+    "scope": "owner_preset",
+    "category": "memes",
+    "target": "https://www.instagram.com/aura.farming_kryg/reels/",
+    "label": "@aura.farming_kryg",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "owner_preset (пачка 30.12 #2)"
+  },
+  {
+    "id": "ig_azyr_ok",
+    "type": "instagram",
+    "scope": "owner_preset",
+    "category": "memes",
+    "target": "https://www.instagram.com/azyr.ok/reels/",
+    "label": "@azyr.ok",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "owner_preset (пачка 30.12 #2)"
+  },
+  {
+    "id": "ig_vishnya_smeh",
+    "type": "instagram",
+    "scope": "owner_preset",
+    "category": "memes",
+    "target": "https://www.instagram.com/vishnya.smeh/reels/",
+    "label": "@vishnya.smeh",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "owner_preset (пачка 30.12 #2)"
+  },
+  {
+    "id": "ig_cl8_aireshine",
+    "type": "instagram",
+    "scope": "owner_preset",
+    "category": "memes",
+    "target": "https://www.instagram.com/cl8.aireshine/reels/",
+    "label": "@cl8.aireshine",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "owner_preset (пачка 30.12 #2)"
   }
 ]
