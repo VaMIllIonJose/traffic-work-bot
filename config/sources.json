@@ -217,8 +217,8 @@
     "target": "https://www.instagram.com/memmer777/reels/",
     "label": "Instagram Мемы: @memmer777",
     "template": "triple_circle",
-    "enabled": true,
-    "notes": "Донор мемов от пользователя (Monid.ai без cookies)"
+    "enabled": false,
+    "notes": "Донор мемов от пользователя (Monid.ai без cookies) | отключён по аудиту 30.12.2026"
   },
   {
     "id": "ig_pryanik65",
@@ -227,8 +227,8 @@
     "target": "https://www.instagram.com/pryanik65/reels/",
     "label": "Instagram Мемы: @pryanik65",
     "template": "triple_circle",
-    "enabled": true,
-    "notes": "Донор мемов от пользователя (Monid.ai без cookies)"
+    "enabled": false,
+    "notes": "Донор мемов от пользователя (Monid.ai без cookies) | отключён по аудиту 30.12.2026"
   },
   {
     "id": "ig_armadillo_8577254",
@@ -237,8 +237,8 @@
     "target": "https://www.instagram.com/armadillo.8577254/reels/",
     "label": "Instagram Мемы: @armadillo.8577254",
     "template": "triple_circle",
-    "enabled": true,
-    "notes": "Донор мемов от пользователя (Monid.ai без cookies)"
+    "enabled": false,
+    "notes": "Донор мемов от пользователя (Monid.ai без cookies) | отключён по аудиту 30.12.2026"
   },
   {
     "id": "ig_layba97009",
@@ -297,8 +297,8 @@
     "target": "https://www.instagram.com/naizkrug2/reels/",
     "label": "Instagram Мемы: @naizkrug2",
     "template": "triple_circle",
-    "enabled": true,
-    "notes": "Донор кружков от пользователя (пачка #2)"
+    "enabled": false,
+    "notes": "Донор кружков от пользователя (пачка #2) | отключён по аудиту 30.12.2026"
   },
   {
     "id": "ig_diki_stas",
@@ -337,8 +337,8 @@
     "target": "https://www.instagram.com/pososatoo/reels/",
     "label": "Instagram Мемы: @pososatoo",
     "template": "triple_circle",
-    "enabled": true,
-    "notes": "Донор кружков от пользователя (пачка #2)"
+    "enabled": false,
+    "notes": "Донор кружков от пользователя (пачка #2) | отключён по аудиту 30.12.2026"
   },
   {
     "id": "ig_awlutchu_official",
@@ -357,8 +357,8 @@
     "target": "https://www.instagram.com/bikspesel/reels/",
     "label": "Instagram Мемы: @bikspesel",
     "template": "triple_circle",
-    "enabled": true,
-    "notes": "Донор кружков от пользователя (пачка #2)"
+    "enabled": false,
+    "notes": "Донор кружков от пользователя (пачка #2) | отключён по аудиту 30.12.2026"
   },
   {
     "id": "ig_w4x_anything",
@@ -367,8 +367,8 @@
     "target": "https://www.instagram.com/w4x_anything/reels/",
     "label": "Instagram Мемы: @w4x_anything",
     "template": "triple_circle",
-    "enabled": true,
-    "notes": "Донор кружков от пользователя (пачка #2)"
+    "enabled": false,
+    "notes": "Донор кружков от пользователя (пачка #2) | отключён по аудиту 30.12.2026"
   },
   {
     "id": "ig_mem_sfera",
@@ -387,8 +387,8 @@
     "target": "https://www.instagram.com/chipatochipsi/reels/",
     "label": "Instagram Мемы: @chipatochipsi",
     "template": "triple_circle",
-    "enabled": true,
-    "notes": "Донор кружков от пользователя (пачка #2)"
+    "enabled": false,
+    "notes": "Донор кружков от пользователя (пачка #2) | отключён по аудиту 30.12.2026"
   },
   {
     "id": "ig_meme_sich",
@@ -397,8 +397,8 @@
     "target": "https://www.instagram.com/meme_sich/reels/",
     "label": "Instagram Мемы: @meme_sich",
     "template": "triple_circle",
-    "enabled": true,
-    "notes": "Донор кружков от пользователя (пачка #2)",
+    "enabled": false,
+    "notes": "Донор кружков от пользователя (пачка #2) | отключён по аудиту 30.12.2026",
     "scope": "owner_preset"
   },
   {
@@ -408,8 +408,8 @@
     "target": "https://www.instagram.com/memodel0707/reels/",
     "label": "Instagram Мемы: @memodel0707",
     "template": "triple_circle",
-    "enabled": true,
-    "notes": "Донор кружков от пользователя (пачка #2)"
+    "enabled": false,
+    "notes": "Донор кружков от пользователя (пачка #2) | отключён по аудиту 30.12.2026"
   },
   {
     "id": "ig_garryton1_1",
