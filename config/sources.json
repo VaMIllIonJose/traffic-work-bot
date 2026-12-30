@@ -532,6 +532,17 @@
     "notes": "owner_preset: без обязательного кружка, Vision выбирает оптимальную рамку, без авто-подписи"
   },
   {
+    "id": "ig_fertuzster",
+    "type": "instagram",
+    "scope": "owner_preset",
+    "category": "memes",
+    "target": "https://www.instagram.com/fertuzster/reels/",
+    "label": "@fertuzster",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "owner_preset: кружки 3.18M/519K/396K/355K просм., японский отбеливатель"
+  },
+  {
     "id": "tt_search_prikoly",
     "type": "tiktok_search",
     "category": "memes",
