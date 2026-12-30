@@ -12,7 +12,7 @@ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'tmm-qa-'));
 Object.assign(PATHS,{dbFile:':memory:',data:dir,approved:dir,rendered:dir,sourcesFile:path.join(dir,'no-sources.json')});
 for (const name of ['GEMINI_API_KEY','GEMINI_API_KEYS','OPENROUTER_API_KEY','GROQ_API_KEY']) delete process.env[name];
 Object.assign(CONFIG,{adminChatId:'801',telegramBotToken:'801:offline',ffmpegPreset:'ultrafast'});
-const {default:db,createItem,getItemById,setSetting,saveProfileName,selectProfile}=await import('../db.js');
+const {default:db,createItem,getItemById,setSetting,saveProfileName,selectProfile,upsertSource}=await import('../db.js');
 const {getTmmEnabled}=await import('../userStyles.js');
 const {approvedVersions}=await import('../publisher/interface.js');
 const {createTelegramBot}=await import('../bot/telegramBot.js');
@@ -28,16 +28,22 @@ test('CTA geometry leaves both circle layouts clear',()=>{
         const {y,h=144}=tmmLayout(template,options);
         const circleY=playerokLayout?(top?162:524):(top?260:340);
         assert.ok(y+h<=circleY || y>=circleY+920);
-        assert.ok(y+h <= (playerokLayout?1920:top?1510:1445));
-        const ass=tmmOverlay({duration:12,variant:0,template,options});
-        assert.ok(ass.includes(tmmContact()));
-        assert.ok(!ass.includes('ТГ'));
+        assert.ok(y+h <= (top && !playerokLayout ? 1510 : 1750));
+        if (!top) assert.ok(y >= (playerokLayout ? 1598 : 1445), 'CTA overlaps bottom hook');
+        for (const variant of [0,1,2]) {
+          const ass=tmmOverlay({duration:12,variant,template,options});
+          const lines=ass.split('\n').filter(line=>line.startsWith('Dialogue: 3,'));
+          assert.equal(lines.length,2);
+          assert.ok(lines.every(line=>line.startsWith('Dialogue: 3,0:00:00.03,0:00:12.25,')));
+          assert.ok(lines[0].includes('«TMM»') && lines[1].includes(tmmContact()));
+          assert.ok(!ass.includes('ТГ'));
+        }
       }
     }
   }
 });
 
-function checkOpening(file, banner) {
+function checkOpening(file, banner, cta=false) {
   const raw=execFileSync(CONFIG.ffmpegBin,['-v','error','-i',file,'-an','-frames:v','32',
     '-vf','scale=108:192,format=rgb24','-f','rawvideo','-'],{maxBuffer:4*1024*1024});
   const size=108*192*3;
@@ -47,6 +53,10 @@ function checkOpening(file, banner) {
   for(let n=1;n<32;n++) {
     const center=n*size+(75*108+54)*3;
     assert.ok(raw[center]>raw[center+2]+50,'missing foreground at frame '+n);
+    if (cta) {
+      const strip=raw.subarray(n*size+154*108*3,n*size+166*108*3);
+      assert.ok(strip.filter((v,i)=>i%3===0 && v>100).length>20,'CTA missing at frame '+n);
+    }
   }
   if(banner) {
     const strip=raw.subarray(size+118*108*3,size+158*108*3);
@@ -70,7 +80,14 @@ async function fixture() {
 
 test('Telegram offline: clean cover, approval, album retry and exact version selection',async t=>{
   const uid='801',chat={id:801,type:'private',first_name:'Test'};
-  const {bot,waitForTmm,sendItemForModeration}=createTelegramBot();
+  const searches=[];
+  let finishSearch;
+  const {bot,waitForTmm,sendItemForModeration}=createTelegramBot({
+    claimVideos: options => {
+      searches.push(options);
+      return new Promise(resolve => { finishSearch=resolve; });
+    },
+  });
   bot.botInfo={id:100,is_bot:true,first_name:'Test',username:'offline_bot'};
   const events=[],forms=[];
   let failUpload=true,cache=true;
@@ -104,7 +121,10 @@ test('Telegram offline: clean cover, approval, album retry and exact version sel
   const input=await fixture();
   const make=path=>createItem({sourceId:'local',assignedTo:uid,externalId:path,renderedPath:path,templateId:'triple_circle',
       renderOptions:{tmm:true,hookPosition:'top',playerokLayout:true,actualOffer:'standard'}});
-  const item=make(input);
+  upsertSource({id:'ig_test',type:'instagram',target:'@offline'});
+  const item=createItem({sourceId:'ig_test',assignedTo:uid,externalId:'reel',renderedPath:input,templateId:'triple_circle',
+    renderOptions:{tmm:true,hookPosition:'top',playerokLayout:true,actualOffer:'standard',offerMode:'playerok_standard',
+      pickup:{onlyTypes:['instagram'],categoryFilter:'memes'}}});
   await sendItemForModeration(uid,item);
   const keys=events.at(-1).reply_markup.inline_keyboard.flat();
   assert.match(events.at(-1).caption,/MULTIPLY ×3/);
@@ -127,9 +147,29 @@ test('Telegram offline: clean cover, approval, album retry and exact version sel
   assert.ok(docs.every(e=>e.caption.includes('iPhone 15 Pro · Дубай')));
   assert.equal(events.filter(x=>x.method==='sendMediaGroup').length,0);
   const menu=events.at(-1).reply_markup.inline_keyboard;
+  const next=menu.flat().find(k=>k.text.includes('Создать следующее видео'));
+  assert.equal(next.callback_data,'mod:next:'+item.id);
+  assert.equal(searches.length,0);
   await tap(menu[0][0].callback_data);
   await waitForTmm(item.id);
   assert.deepEqual(events.filter(e=>e.method==='sendDocument').slice(-3).map(x=>x.document),docs.map(e=>'mov-'+e.caption));
+  assert.equal(searches.length,0);
+  selectProfile(uid,'p1');
+  await tap(next.callback_data);
+  assert.match(events.at(-1).text,/Сначала выбери профиль/);
+  selectProfile(uid,'');
+  await tap(next.callback_data);
+  await tap(next.callback_data);
+  assert.match(events.at(-1).text,/Подбор уже идёт/);
+  assert.equal(searches.length,1);
+  assert.deepEqual(searches[0].onlySourceIds,['ig_test']);
+  assert.equal(searches[0].categoryFilter,'memes');
+  assert.equal(searches[0].templateOverride,'triple_circle');
+  assert.equal(searches[0].offerMode,'playerok_standard');
+  assert.equal(searches[0].count,1);
+  finishSearch({created:[],errors:[],stopped:true});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(searches.length,1);
   await tap('mod:versions:'+item.id);
   assert.equal(events.filter(x=>x.method==='sendMediaGroup').length,1);
   assert.equal(events.filter(x=>x.method==='sendVideo' && x.caption?.startsWith('TMM ')).length,3);
@@ -167,7 +207,7 @@ test('Telegram offline: clean cover, approval, album retry and exact version sel
       const frames=count(input);
       assert.equal(count(v.path),frames);
     }
-    checkOpening(v.path,true);
+    checkOpening(v.path,true,true);
     assert.equal(data.hasAudio,true);
     assert.equal(data.width,1080);
     assert.equal(data.height,1920);

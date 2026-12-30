@@ -229,7 +229,9 @@ function buildModerationKeyboard(itemId) {
 function tmmKeyboard(id) {
   const kb = new InlineKeyboard().text('📥 Повторить 3 MOV', 'mod:automov:' + id).row();
   for (const n of [1,2,3]) kb.text('Открыть '+n, 'mod:open:'+id+':'+n);
-  return kb.row().text('📥 Альбом MP4','mod:versions:'+id).row().text('⚙️ Профиль MULTIPLY', 'mod:mov:'+id);
+  return kb.row().text('📥 Альбом MP4','mod:versions:'+id)
+    .row().text('⚙️ Профиль MULTIPLY', 'mod:mov:'+id)
+    .row().text('🎬 Создать следующее видео', 'mod:next:'+id);
 }
 
 function movPreset(item) {
@@ -619,7 +621,7 @@ function buildItemCaption(item, badge = '', recipient = item.assigned_to) {
   return lines.join('\n');
 }
 
-export function createTelegramBot() {
+export function createTelegramBot({ claimVideos = claimViralVideosForUser } = {}) {
   if (!CONFIG.telegramBotToken) {
     throw new Error('Не задан TELEGRAM_BOT_TOKEN в файле .env');
   }
@@ -941,7 +943,7 @@ export function createTelegramBot() {
           await notifyAdminIfQuotaReachedNow(chatId);
           sentCount += 1;
         },
-      }, claimViralVideosForUser);
+      }, claimVideos);
 
       if (res.stopped && !sentCount) {
         await ctx.reply('⏹ Подбор остановлен.');
@@ -1015,7 +1017,29 @@ export function createTelegramBot() {
       await ctx.reply(`Три файла #${item.id} сохранены. Повтори получение без нового монтажа.`, {reply_markup: keyboard});
       return;
     }
-    if (donor) continuePickup(ctx, donor.options);
+  }
+
+  async function startNextTmmVideo(ctx, item, chatId) {
+    if (String(item.assigned_to) !== chatId || !approvedVersions(item).length) {
+      return ctx.answerCallbackQuery({text: 'Открой свой готовый комплект MULTIPLY.', show_alert: true});
+    }
+    if (activeRuns.has(chatId)) {
+      return ctx.answerCallbackQuery({text: 'Подбор уже идёт. Дождись текущего ролика.'});
+    }
+    const { pickup, offerMode } = JSON.parse(item.render_options || '{}');
+    const source = getSourceById(item.source_id);
+    if (!pickup && !source) {
+      await ctx.answerCallbackQuery();
+      return showProfileStart(ctx, bindPreset(chatId, buildIgTtModeKeyboard(isAdminChat(chatId))));
+    }
+    // Reuse the search filters, never a particular replay or a temporary donor restriction.
+    const { onlyTypes, categoryFilter } = pickup || { onlyTypes: [source.type], categoryFilter: source.category };
+    await ctx.answerCallbackQuery({text: 'Запускаю подбор следующего ролика.'}).catch(() => {});
+    runViralPickup(ctx, {
+      profileId: item.profile_id || '', count: 1, onlyTypes, categoryFilter,
+      templateOverride: item.template_id, offerMode: offerMode || 'playerok_standard',
+      label: onlyTypes?.[0] === 'instagram' ? 'Instagram Reels' : profileName(chatId),
+    }).catch(err => console.error('[bot] MULTIPLY next failed:', err.message));
   }
 
   // A tap can arrive while the previous run is still updating its progress message.
@@ -3111,6 +3135,7 @@ export function createTelegramBot() {
     if (tmmJobs.has(itemId)) {
       return ctx.answerCallbackQuery({text:'Три версии уже готовятся.'});
     }
+    if (action === 'next') return startNextTmmVideo(ctx, item, chatId);
     if (['approve','single','download','versions','open'].includes(action) && outdatedStandard(item)) {
       await ctx.answerCallbackQuery({text:'Это старый Playerok. Сначала обнови монтаж.'});
       return ctx.reply('Ролик #' + itemId + ' собран со старым баннером. Нужен новый предпросмотр.',{reply_markup:new InlineKeyboard().text('🔄 Обновить Playerok','mod:offer:'+itemId+':playerok_standard')});

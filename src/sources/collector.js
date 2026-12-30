@@ -73,9 +73,9 @@ function resolveUserRenderOverrides(chatId, fallbackTemplate, profileId) {
   };
 }
 
-function savedRenderOptions(result, overrides, offerMode, cropRegion) {
+function savedRenderOptions(result, overrides, offerMode, cropRegion, pickup) {
   return {
-    offerMode, cropRegion, hookPosition: overrides.hookPosition, ringsEnabled: overrides.ringsEnabled,
+    offerMode, cropRegion, pickup, hookPosition: overrides.hookPosition, ringsEnabled: overrides.ringsEnabled,
     blurPreset: result.blurMode,
     tmm: overrides.tmmEnabled === true && !result.templateId.startsWith('yt_reaction'),
     actualOffer: result.offerMode,
@@ -99,6 +99,7 @@ export async function processRawVideo({
   profileId = getActiveProfileId(assignedTo),
   views = 0,
   offerMode = 'playerok_auto',
+  pickup,
 }) {
   const meta = await probeVideo(rawPath);
   const overrides = resolveUserRenderOverrides(assignedTo, templateId, profileId);
@@ -146,7 +147,7 @@ export async function processRawVideo({
     profileId,
     assignedTo: String(assignedTo || ''),
     views: Number(views) || 0,
-    renderOptions: savedRenderOptions(result, overrides, offerMode, 'auto'),
+    renderOptions: savedRenderOptions(result, overrides, offerMode, 'auto', pickup),
   });
 
   item._blurZonesCount = result.blurZonesCount;
@@ -204,7 +205,7 @@ async function rerenderItemNow(itemId, newTemplateId, blurPreset, cropRegion, of
     rendered_path: result.outputPath,
     template_id: result.templateId,
     banner_used: result.bannerPath ? path.basename(result.bannerPath) : '',
-    render_options: JSON.stringify(savedRenderOptions(result, overrides, offerMode, selectedCrop)),
+    render_options: JSON.stringify(savedRenderOptions(result, overrides, offerMode, selectedCrop, saved.pickup)),
     status: 'pending_mod',
     approved_path: '',
   });
@@ -602,6 +603,7 @@ export async function claimViralVideosForUser({
         assignedTo: chatId,
         views: cand.views,
         offerMode,
+        pickup: { onlyTypes, categoryFilter },
       });
 
       // Post-render QA Gate: never send a video with duplicate Playerok banner, giant blur blob, or leaked donor frame!

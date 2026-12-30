@@ -4,7 +4,8 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { CONFIG, PATHS } from '../config.js';
 import { probeVideo } from './probe.js';
-import { getStandardLayout } from '../offers/bannerLayout.js';
+// Frame zero is the clean cover. Display the CTA on every subsequent frame.
+const CTA_START = 0.03;
 
 const run = promisify(execFile);
 export const TMM_VARIANTS = [
@@ -42,7 +43,7 @@ export function tmmLayout(template, options = {}) {
     return { x, y: above ? 1524 : 1605, w, h, r: GLASS_R, wide: false, pill: true };
   }
   if (above) return { x, y: 1264, w, h, r: GLASS_R, wide: false, pill: true };
-  return { x, y: 1276, w, h, r: GLASS_R, wide: false, pill: true };
+  return { x, y: 1460, w, h, r: GLASS_R, wide: false, pill: true };
 }
 
 const clock = t => {
@@ -258,7 +259,7 @@ function randomAppleCreationTime(seedOffset = 0) {
 export function tmmOverlay({ duration, template, options, variant, contact = tmmContact() }) {
   const { x, y } = tmmLayout(template, options);
   const events = [];
-  const begin = Math.max(0.1, duration - Math.min(3.4, duration * 0.83));
+  const begin = CTA_START;
   const end = duration + 0.25;
 
   const orbLeft = x + GLASS_ORB_OFFSET_X;
@@ -277,7 +278,7 @@ export function tmmOverlay({ duration, template, options, variant, contact = tmm
   const restY = orbTop + 4;
   const tFlyOut = Math.min(end, begin + 1.65);
   const tReenter = Math.min(end, tFlyOut + 0.34);
-  planeEvent(begin, tFlyOut, `\\move(${orbLeft - 52},${orbTop + 46},${restX},${restY},0,520)\\fad(90,0)\\fscx76\\fscy76\\frz-12\\t(0,520,\\fscx90\\fscy90\\frz0)`);
+  planeEvent(begin, tFlyOut, `\\pos(${restX},${restY})\\fscx90\\fscy90`);
   if (tFlyOut < end) {
     planeEvent(tFlyOut, tReenter, `\\move(${restX},${restY},${orbLeft + 88},${orbTop - 38},0,340)\\fscx90\\fscy90\\frz0\\t(0,340,\\frz-10\\fscx98\\fscy98)`);
   }
@@ -285,10 +286,10 @@ export function tmmOverlay({ duration, template, options, variant, contact = tmm
     planeEvent(tReenter, end, `\\move(${orbLeft - 52},${orbTop + 46},${restX},${restY},0,480)\\fscx76\\fscy76\\frz-12\\t(0,480,\\fscx90\\fscy90\\frz0)`);
   }
 
-  const text = ['Автопостинг таких видео → «TMM»', 'Видео постятся сами → «TMM»', 'Бот делает это сам → «TMM»'][variant];
+  const text = ['Хочешь так же? Напиши «TMM»', 'Нужен бот? Напиши «TMM»', 'Как это сделать? Пиши «TMM»'][variant];
   const handleFontSize = Math.min(58, Math.floor(880 / contact.length));
-  events.push(`Dialogue: 3,${clock(begin)},${clock(end)},Sub,,0,0,0,,{\\an7\\pos(${x + 144},${y + 21})\\fad(145,0)\\blur0.6}${text}`);
-  events.push(`Dialogue: 3,${clock(begin)},${clock(end)},Handle,,0,0,0,,{\\an7\\pos(${x + 142},${y + 60})\\fad(145,0)\\blur0.6}${contact}`);
+  events.push(`Dialogue: 3,${clock(begin)},${clock(end)},Sub,,0,0,0,,{\\an7\\pos(${x + 144},${y + 21})\\blur0.35}${text}`);
+  events.push(`Dialogue: 3,${clock(begin)},${clock(end)},Handle,,0,0,0,,{\\an7\\pos(${x + 142},${y + 60})\\blur0.35}${contact}`);
 
   // Subtle translucent anti-duplicate watermark tag strictly after frame 0 (bare cover stays clean).
   const uniq = VARIANT_UNIQUIFY[variant] || VARIANT_UNIQUIFY[0];
@@ -298,7 +299,7 @@ export function tmmOverlay({ duration, template, options, variant, contact = tmm
 
   return '[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nScaledBorderAndShadow: yes\nWrapStyle: 2\n' +
     '[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n' +
-    'Style: Sub,Segoe UI Semibold,36,&H00DCF2FF,&H00FFFFFF,&H00000000,&H98000000,-1,0,0,0,100,100,0.4,0,1,0,2.2,7,0,0,0,1\n' +
+    'Style: Sub,Segoe UI Semibold,40,&H00DCF2FF,&H00FFFFFF,&H00000000,&H98000000,-1,0,0,0,100,100,0.4,0,1,0,2.2,7,0,0,0,1\n' +
     `Style: Handle,Segoe UI,${handleFontSize},&H00FFFFFF,&H00FFFFFF,&H00000000,&HA0000000,-1,0,0,0,100,100,0.3,0,1,0,2.6,7,0,0,0,1\n` +
     '[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n' + events.join('\n') + '\n';
 }
@@ -311,7 +312,7 @@ function timeline(seconds) {
 async function encode(input, output, meta, index, template, options, contact, cwd, glassAssets) {
   const { duration } = timeline(meta.duration);
   const { x: px, y: py } = tmmLayout(template, options);
-  const begin = Math.max(0.1, duration - Math.min(3.4, duration * 0.83));
+  const begin = CTA_START;
   const ass = 'tmm-' + index + '.ass';
   await fs.writeFile(path.join(cwd, ass), tmmOverlay({ duration, template, options, variant: index, contact }));
 
@@ -340,10 +341,10 @@ async function encode(input, output, meta, index, template, options, contact, cw
     `[vforglass]crop=${GLASS_W}:${GLASS_H}:${px}:${py},format=rgb24[gcrop]`,
     `[${xmapIdx}:v]loop=loop=-1:size=1:start=0,setpts=PTS-STARTPTS[xm]`,
     `[${ymapIdx}:v]loop=loop=-1:size=1:start=0,setpts=PTS-STARTPTS[ym]`,
-    `[gcrop][xm][ym]remap,gblur=sigma=5.0,eq=brightness=0.03:contrast=1.06:saturation=1.35,format=rgba[grefract]`,
+    `[gcrop][xm][ym]remap,gblur=sigma=5.0,eq=brightness=-0.04:contrast=1.06:saturation=1.2,drawbox=color=0x0B1425@0.53:t=fill,format=rgba[grefract]`,
     `[${maskIdx}:v]format=gray[pmask]`,
-    `[grefract][pmask]alphamerge,fade=t=in:st=${begin.toFixed(3)}:d=0.145:alpha=1[glass_bg]`,
-    `[${glassIdx}:v]format=rgba,fade=t=in:st=${begin.toFixed(3)}:d=0.145:alpha=1[glass_fg]`,
+    `[grefract][pmask]alphamerge[glass_bg]`,
+    `[${glassIdx}:v]format=rgba[glass_fg]`,
     `[vbase][glass_bg]overlay=x=${px}:y=${py}:shortest=1:${enableExpr}[vg1]`,
     `[vg1][glass_fg]overlay=x=${px - GLASS_PAD}:y=${py - GLASS_PAD}:shortest=1:${enableExpr},${frameUniqFilter},ass=${ass}[out]`,
   );
