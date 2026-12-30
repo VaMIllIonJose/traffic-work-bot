@@ -14,6 +14,8 @@ import { probeVideo } from '../video/probe.js';
 import { isSolidScreenGarbage } from '../video/autoCrop.js';
 import { evaluateViralQualityWithVision, verifyRenderedVideoWithVision } from '../ai/aiRouter.js';
 import { renderVideo } from '../video/renderer.js';
+import { discardTmmBase, renderTmmPreview, tmmBasePath } from '../video/tmm.js';
+import { isTmmOwnerAccount } from '../publisher/instagramCopy.js';
 import { pausedDonors } from '../bot/instagramDonor.js';
 import { getHookPosition, getRingsEnabled, getTmmEnabled, getUserBackground, getUserBackgroundBlur, getUserTemplate, pickUserBanner } from '../userStyles.js';
 import { cleanCaption } from './captionCleaner.js';
@@ -78,10 +80,27 @@ function savedRenderOptions(result, overrides, offerMode, cropRegion, pickup) {
     offerMode, cropRegion, pickup, hookPosition: overrides.hookPosition, ringsEnabled: overrides.ringsEnabled,
     blurPreset: result.blurMode,
     tmm: overrides.tmmEnabled === true && !result.templateId.startsWith('yt_reaction'),
+    tmmPreview: result.tmmPreview === true,
     actualOffer: result.offerMode,
     playerokLayout: result.offerMode === 'standard' && !offerMode.startsWith('custom_'),
     staticBanner: Boolean(result.bannerPath && !result.offerMode),
   };
+}
+
+async function renderForUser(chatId, overrides, params) {
+  const result = await renderVideo(params);
+  const options = savedRenderOptions(result, overrides, params.offerMode, params.cropRegion || 'auto');
+  if (!options.tmm || !isTmmOwnerAccount(chatId) || result.templateId.startsWith('movie_banner')) return result;
+
+  const base = tmmBasePath(result.outputPath);
+  await fs.promises.rename(result.outputPath, base);
+  try {
+    await renderTmmPreview(result.outputPath, result.templateId, options);
+    return { ...result, tmmPreview: true };
+  } catch (error) {
+    await Promise.allSettled([base, result.outputPath].map(file => fs.promises.rm(file, { force: true })));
+    throw error;
+  }
 }
 
 /**
@@ -115,7 +134,7 @@ export async function processRawVideo({
   const renderedPath = path.join(PATHS.rendered, outFileName);
 
   const result = await runSerializedRender(() =>
-    renderVideo({
+    renderForUser(assignedTo, overrides, {
       inputPath: rawPath,
       outputPath: renderedPath,
       templateId: chosenTemplate,
@@ -182,7 +201,7 @@ async function rerenderItemNow(itemId, newTemplateId, blurPreset, cropRegion, of
   const outFileName = `${Date.now()}_item${item.id}_${safeSlug(targetTemplate)}.mp4`;
   const renderedPath = path.join(PATHS.rendered, outFileName);
 
-  const result = await renderVideo({
+  const result = await renderForUser(item.assigned_to, overrides, {
       inputPath: item.raw_path,
       outputPath: renderedPath,
       templateId: targetTemplate,
@@ -210,6 +229,7 @@ async function rerenderItemNow(itemId, newTemplateId, blurPreset, cropRegion, of
     approved_path: '',
   });
 
+  if (item.rendered_path !== renderedPath) await discardTmmBase(item);
   if (item.rendered_path && item.rendered_path !== renderedPath && fs.existsSync(item.rendered_path)) {
     try {
       fs.unlinkSync(item.rendered_path);
@@ -613,6 +633,7 @@ export async function claimViralVideosForUser({
           aiRejectedCount++;
           console.log(`[aiQA] Забракован готовый рендер #${item.id} (${qa.defect}) — беру следующий ролик!`);
           updateItem(item.id, { status: 'rejected', error_message: `QA: ${qa.defect}` });
+          await discardTmmBase(item);
           try {
             if (fs.existsSync(item.rendered_path)) fs.unlinkSync(item.rendered_path);
           } catch {}

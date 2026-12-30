@@ -57,12 +57,12 @@ import {
   searchAndIngestTikTok,
   searchAndIngestYoutubeShorts,
 } from '../sources/collector.js';
-import { approveAndStageForPublish, approvedVersions, usesTmm } from '../publisher/interface.js';
+import { approveAndStageForPublish, approvedVersions, restrictedTmmMedia, usesTmm } from '../publisher/interface.js';
 import { PINNED_PLAYEROK_STANDARD } from '../offers/bannerLayout.js';
-import { tmmContact } from '../video/tmm.js';
+import { discardTmmBase, tmmContact } from '../video/tmm.js';
 import { devices, places, exportMovWithReport } from '../video/movExport.js';
 
-import { canUseFirstComment, instagramCaption, instagramPreview, TMM_COMMENT } from '../publisher/instagramCopy.js';
+import { canUseFirstComment, isTmmOwnerAccount, instagramCaption, instagramPreview, TMM_COMMENT } from '../publisher/instagramCopy.js';
 import { pickForDonor, recordDonorDecision, pausedDonors } from './instagramDonor.js';
 import { showProfiles, showProfileStart, showReplays, positionLabel } from './profileMenu.js';
 import {
@@ -595,7 +595,8 @@ function buildItemCaption(item, badge = '', recipient = item.assigned_to) {
   }
   if (usesTmm(item) && isTmmAllowedChat(item.assigned_to) && item.status === 'pending_mod') {
     const {d,g}=movPreset(item);
-    lines.push('💎 MULTIPLY ×3 · MOV · '+devices[d].name+' · '+places[g][0]+(g?' (координаты видны)':'')+' · '+escapeHtml(tmmContact()));
+    const contact = isTmmOwnerAccount(recipient) && isTmmOwnerAccount(item.assigned_to) ? ' · '+escapeHtml(tmmContact()) : '';
+    lines.push('💎 MULTIPLY ×3 · MOV · '+devices[d].name+' · '+places[g][0]+(g?' (координаты видны)':'')+contact);
 
   }
 
@@ -799,6 +800,7 @@ export function createTelegramBot({ claimVideos = claimViralVideosForUser } = {}
   });
 
   async function sendItemForModeration(chatId, item, { skipAdminNotify = false } = {}) {
+    if (restrictedTmmMedia(item, chatId)) return offerCleanPack(item, chatId);
     if (!item.rendered_path || !fs.existsSync(item.rendered_path)) {
       throw new Error(`Файл ролика #${item.id} не найден: ${item.rendered_path}`);
     }
@@ -1019,6 +1021,35 @@ export function createTelegramBot({ claimVideos = claimViralVideosForUser } = {}
     }
   }
 
+  function canRebuildCleanPack(item, chatId) {
+    return String(item.assigned_to) === String(chatId) && isTmmAllowedChat(chatId) &&
+      !isTmmOwnerAccount(chatId) && item.status === 'approved' && restrictedTmmMedia(item) &&
+      !JSON.parse(item.render_options).tmmPreview && !!item.rendered_path &&
+      item.rendered_path !== item.approved_path && fs.existsSync(item.rendered_path);
+  }
+
+  function offerCleanPack(item, chatId) {
+    if (!canRebuildCleanPack(item, chatId)) {
+      return bot.api.sendMessage(chatId, 'Этот старый комплект недоступен. Собери новый ролик.');
+    }
+    return bot.api.sendMessage(chatId, 'Для этого комплекта нужно обновить три версии. Лимит роликов сохранится.', {
+      reply_markup: new InlineKeyboard().text('🎬 Обновить три версии', 'mod:cleanpack:'+item.id),
+    });
+  }
+
+  async function rebuildCleanPack(ctx, item, chatId) {
+    if (!canRebuildCleanPack(item, chatId)) return ctx.answerCallbackQuery({text:'Обновление недоступно.'});
+    const job = runSerializedRender(async () => {
+      const current = getItemById(item.id);
+      if (!current || !canRebuildCleanPack(current, chatId)) throw new Error('Комплект изменился');
+      return approveAndStageForPublish(current);
+    }).then(updated => ctx.reply('✅ Три версии обновлены. Выбери формат.', {reply_markup:tmmKeyboard(updated.id)}))
+      .catch(() => ctx.reply('Не удалось обновить комплект. Попробуй ещё раз.'))
+      .finally(() => tmmJobs.delete(item.id));
+    tmmJobs.set(item.id, job);
+    return ctx.answerCallbackQuery({text:'Обновляю три версии…'});
+  }
+
   async function startNextTmmVideo(ctx, item, chatId) {
     if (String(item.assigned_to) !== chatId || !approvedVersions(item).length) {
       return ctx.answerCallbackQuery({text: 'Открой свой готовый комплект MULTIPLY.', show_alert: true});
@@ -1110,8 +1141,10 @@ export function createTelegramBot({ claimVideos = claimViralVideosForUser } = {}
       `💬 ${positionLabel(summary.hookPosition)}. Текст генерируется под ролик.`,
       `🌀 Кольца <b>${summary.ringsEnabled ? 'включены' : 'выключены'}</b>`,
       summary.tmmEnabled
-        ? `💎 TMM MULTIPLY ×3 · можно выбрать один ролик или три монтажа с контактом ${escapeHtml(tmmContact())}`
-        : '✈️ TMM выключен. Один монтаж без приглашения.',
+        ? isTmmOwnerAccount(chatId)
+          ? `💎 TMM · прозрачная капсула ${escapeHtml(tmmContact())} в первом ролике и трёх версиях MULTIPLY`
+          : '💎 MULTIPLY ×3 · можно выбрать один ролик или три версии.'
+        : '✈️ MULTIPLY выключен. Один монтаж.',
       'Изменение применяется к новым сборкам. Фильмы и шаблоны с реакцией YouTube без TMM.',
       '',
       `• Шаблон по умолчанию: <code>${escapeHtml(summary.template || 'Авто (по источнику)')}</code>`,
@@ -2092,7 +2125,7 @@ export function createTelegramBot({ claimVideos = claimViralVideosForUser } = {}
       const q = getUserVideoQuota(chatId, CONFIG.adminChatId);
       return ctx.reply('🔐 TMM MULTIPLY ×3 · PRO на 30 дней\n\nОдин монтаж — три MOV · HEVC и копии MP4. Можно скачать вместе или по одному. Публикация только после подтверждения.\n\nОбычных роликов осталось — ' +
         (q.unlimited ? '∞' : q.remaining) + '.\n\nИдёт предварительная запись. Цена и лимит пока не утверждены. Кнопка откроет чат с автором. Оплата не списывается.',
-        {reply_markup:new InlineKeyboard().url('Узнать о запуске', 'https://t.me/'+tmmContact().slice(1)+'?text=TMM')});
+        {reply_markup:new InlineKeyboard().url('Узнать о тарифе', 'https://t.me/'+tmmContact().slice(1)+'?text='+encodeURIComponent('Хочу узнать о тарифе PRO'))});
     }
     if (parts[0] === 'pr') {
       const action = parts[1];
@@ -3004,6 +3037,10 @@ export function createTelegramBot({ claimVideos = claimViralVideosForUser } = {}
         if (targetItem.assigned_to === chatId && (targetItem.profile_id || '') !== getActiveProfileId(chatId)) {
           return ctx.answerCallbackQuery({text:'Открой профиль этого ролика перед публикацией.',show_alert:true});
         }
+        if (restrictedTmmMedia(targetItem, chatId)) {
+          await ctx.answerCallbackQuery();
+          return offerCleanPack(targetItem, chatId);
+        }
         if (!isUserAutopostReady(chatId)) {
           await ctx.answerCallbackQuery({ text: 'Сначала настрой Автопостинг', show_alert: true }).catch(() => {});
           const payload = buildAutopostMenuPayload(chatId);
@@ -3135,6 +3172,11 @@ export function createTelegramBot({ claimVideos = claimViralVideosForUser } = {}
     if (tmmJobs.has(itemId)) {
       return ctx.answerCallbackQuery({text:'Три версии уже готовятся.'});
     }
+    if (action === 'cleanpack' || restrictedTmmMedia(item, chatId)) {
+      if (action === 'cleanpack') return rebuildCleanPack(ctx, item, chatId);
+      await ctx.answerCallbackQuery();
+      return offerCleanPack(item, chatId);
+    }
     if (action === 'next') return startNextTmmVideo(ctx, item, chatId);
     if (['approve','single','download','versions','open'].includes(action) && outdatedStandard(item)) {
       await ctx.answerCallbackQuery({text:'Это старый Playerok. Сначала обнови монтаж.'});
@@ -3259,6 +3301,7 @@ export function createTelegramBot({ claimVideos = claimViralVideosForUser } = {}
     }
 
     if (action === 'reject') {
+      await discardTmmBase(item);
       if (item.rendered_path && fs.existsSync(item.rendered_path)) {
         try {
           fs.unlinkSync(item.rendered_path);

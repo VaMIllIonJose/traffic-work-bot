@@ -256,7 +256,7 @@ function randomAppleCreationTime(seedOffset = 0) {
   return new Date(now - daysBack * 86_400_000 - jitterMs).toISOString().replace(/\.\d{3}Z$/, '.000000Z');
 }
 
-export function tmmOverlay({ duration, template, options, variant, contact = tmmContact() }) {
+export function tmmOverlay({ duration, template, options, variant, contact = tmmContact(), preview = false }) {
   const { x, y } = tmmLayout(template, options);
   const events = [];
   const begin = CTA_START;
@@ -295,7 +295,7 @@ export function tmmOverlay({ duration, template, options, variant, contact = tmm
   const uniq = VARIANT_UNIQUIFY[variant] || VARIANT_UNIQUIFY[0];
   const bareTag = String(contact).replace(/^@/, '');
   const [wmX, wmY] = uniq.wmPos;
-  events.push(`Dialogue: 1,0:00:00.05,${clock(end)},Sub,,0,0,0,,{\\an5\\pos(${wmX},${wmY})\\fs26\\1c&HFFFFFF&\\1a&HD4&\\3a&HFF&\\4a&HFF&\\shad0\\bord0}${bareTag}`);
+  if (!preview) events.push(`Dialogue: 1,0:00:00.05,${clock(end)},Sub,,0,0,0,,{\\an5\\pos(${wmX},${wmY})\\fs26\\1c&HFFFFFF&\\1a&HD4&\\3a&HFF&\\4a&HFF&\\shad0\\bord0}${bareTag}`);
 
   return '[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nScaledBorderAndShadow: yes\nWrapStyle: 2\n' +
     '[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n' +
@@ -309,17 +309,16 @@ function timeline(seconds) {
   return { start: 0, clip: 0, speed: 1, duration: seconds };
 }
 
-async function encode(input, output, meta, index, template, options, contact, cwd, glassAssets) {
+async function glassGraph({ input, meta, index, template, options, contact, cwd, glassAssets, preview = false }) {
   const { duration } = timeline(meta.duration);
   const { x: px, y: py } = tmmLayout(template, options);
   const begin = CTA_START;
   const ass = 'tmm-' + index + '.ass';
-  await fs.writeFile(path.join(cwd, ass), tmmOverlay({ duration, template, options, variant: index, contact }));
+  await fs.writeFile(path.join(cwd, ass), tmmOverlay({ duration, template, options, variant: index, contact, preview }));
 
   const sources = ['-i', input];
   const filters = [];
   const video = '0:v';
-  const audio = '0:a:0';
 
   // Liquid Glass inputs: mask, borderless glass RGBA, xmap, ymap
   const maskIdx = 1;
@@ -335,13 +334,13 @@ async function encode(input, output, meta, index, template, options, contact, cw
 
   const uniq = VARIANT_UNIQUIFY[index] || VARIANT_UNIQUIFY[0];
   const enableExpr = `enable='gte(t,${begin.toFixed(3)})'`;
-  const frameUniqFilter = `eq=${uniq.eq},noise=${uniq.noise}`;
+  const frameUniqFilter = preview ? 'null' : `eq=${uniq.eq},noise=${uniq.noise}`;
   filters.push(
     `[${video}]fps=30,tpad=stop_mode=clone:stop=2,trim=end_frame=${Math.round(duration*30)},split=2[vbase][vforglass]`,
     `[vforglass]crop=${GLASS_W}:${GLASS_H}:${px}:${py},format=rgb24[gcrop]`,
     `[${xmapIdx}:v]loop=loop=-1:size=1:start=0,setpts=PTS-STARTPTS[xm]`,
     `[${ymapIdx}:v]loop=loop=-1:size=1:start=0,setpts=PTS-STARTPTS[ym]`,
-    `[gcrop][xm][ym]remap,gblur=sigma=5.0,eq=brightness=-0.04:contrast=1.06:saturation=1.2,drawbox=color=0x0B1425@0.53:t=fill,format=rgba[grefract]`,
+    `[gcrop][xm][ym]remap,gblur=sigma=5.0,eq=brightness=0.03:contrast=1.06:saturation=1.35,format=rgba[grefract]`,
     `[${maskIdx}:v]format=gray[pmask]`,
     `[grefract][pmask]alphamerge[glass_bg]`,
     `[${glassIdx}:v]format=rgba[glass_fg]`,
@@ -349,6 +348,49 @@ async function encode(input, output, meta, index, template, options, contact, cw
     `[vg1][glass_fg]overlay=x=${px - GLASS_PAD}:y=${py - GLASS_PAD}:shortest=1:${enableExpr},${frameUniqFilter},ass=${ass}[out]`,
   );
 
+  return { sources, filters, duration };
+}
+
+// Only pending owner previews need a separate clean input for MULTIPLY.
+export const tmmBasePath = previewPath => previewPath + '.tmm-base.mp4';
+
+export async function discardTmmBase(item) {
+  if (!item.rendered_path || !JSON.parse(item.render_options || '{}').tmmPreview) return;
+  await fs.rm(tmmBasePath(item.rendered_path), { force: true }).catch(err =>
+    console.warn('[TMM] Clean input cleanup failed:', err.message));
+}
+
+export async function renderTmmPreview(outputPath, template, options) {
+  const output = path.resolve(outputPath);
+  const input = tmmBasePath(output);
+  const meta = await probeVideo(input);
+  const glassAssets = await ensureLiquidGlassAssets();
+  const cwd = await fs.mkdtemp(path.join(path.dirname(output), '.preview-'));
+  try {
+    const { sources, filters } = await glassGraph({
+      input, meta, template, options, index: 0, preview: true, cwd, glassAssets,
+    });
+    const rate = Math.min(4500, Math.floor(42 * 8192 / meta.duration) - 192);
+    if (rate < 550) throw new Error('Слишком длинное видео для отправки в Telegram');
+    await run(CONFIG.ffmpegBin, [
+      '-nostdin', '-v', 'error', '-y', ...sources, '-filter_complex_threads', '2', '-filter_complex', filters.join(';'),
+      '-map', '[out]', '-map', '0:a:0?', '-c:a', 'copy',
+      '-c:v', 'libx264', '-threads', '2', '-preset', CONFIG.ffmpegPreset, '-crf', String(CONFIG.ffmpegCrf),
+      '-maxrate', rate + 'k', '-bufsize', rate * 2 + 'k', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', output,
+    ], { cwd, timeout: 300000, maxBuffer: 2 ** 20 });
+  } finally {
+    await fs.rm(cwd, { force: true, recursive: true });
+  }
+}
+
+async function encode(input, output, meta, index, template, options, contact, cwd, glassAssets) {
+  const audio = '0:a:0';
+  const uniq = VARIANT_UNIQUIFY[index];
+  // A plain pack never loads the contact, ASS text (including the faint handle) or glass assets.
+  const { sources, filters, duration } = contact
+    ? await glassGraph({input, meta, index, template, options, contact, cwd, glassAssets})
+    : { sources: ['-i', input], duration: meta.duration,
+        filters: [`[0:v]fps=30,eq=${uniq.eq},noise=${uniq.noise}[out]`] };
   // Subtle unique audio fingerprint per variant (different sample rate, bitrate, and ±0.5% pitch).
   let finalAudioMap = audio;
   if (meta.hasAudio) {
@@ -381,14 +423,14 @@ async function encode(input, output, meta, index, template, options, contact, cw
   return { ...TMM_VARIANTS[index], file: path.basename(output), duration: result.duration };
 }
 
-export async function makeTmmPack({ inputPath, dir, template, options = {}, contact = tmmContact(), only }) {
+export async function makeTmmPack({ inputPath, dir, template, options = {}, contact = null, only }) {
   const input = path.resolve(inputPath);
   const meta = await probeVideo(input);
   if (!meta.duration || meta.duration < 1 || meta.width !== 1080 || meta.height !== 1920) {
     throw new Error('Для TMM нужен вертикальный монтаж 1080 × 1920 от одной секунды');
   }
   await fs.mkdir(dir, { recursive: true });
-  const glassAssets = await ensureLiquidGlassAssets();
+  const glassAssets = contact ? await ensureLiquidGlassAssets() : null;
   const cwd = await fs.mkdtemp(path.join(path.resolve(dir), '.render-'));
   const files = [];
   try {

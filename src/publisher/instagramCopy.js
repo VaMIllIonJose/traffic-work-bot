@@ -1,10 +1,12 @@
 import { CONFIG } from '../config.js';
 
 // Independent of paid access, unlimited quotas and TMM export permissions.
-export function canUseFirstComment(chatId) {
+export function isTmmOwnerAccount(chatId) {
   const id = String(chatId ?? '').trim();
   return id === '8349464872' || id === String(CONFIG.adminChatId || '7811283320');
 }
+
+export const canUseFirstComment = isTmmOwnerAccount;
 
 // Proven clean Japanese whitewash caption used across top-performing Reels donors.
 const PROVEN_JAPANESE_CAPTION =

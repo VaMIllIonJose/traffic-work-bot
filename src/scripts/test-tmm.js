@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {CONFIG, PATHS} from '../config.js';
 import {probeVideo} from '../video/probe.js';
-import {tmmLayout,tmmOverlay,tmmContact} from '../video/tmm.js';
+import {tmmLayout,tmmOverlay,tmmContact,tmmBasePath,renderTmmPreview} from '../video/tmm.js';
 
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'tmm-qa-'));
 Object.assign(PATHS,{dbFile:':memory:',data:dir,approved:dir,rendered:dir,sourcesFile:path.join(dir,'no-sources.json')});
@@ -56,6 +56,9 @@ function checkOpening(file, banner, cta=false) {
     if (cta) {
       const strip=raw.subarray(n*size+154*108*3,n*size+166*108*3);
       assert.ok(strip.filter((v,i)=>i%3===0 && v>100).length>20,'CTA missing at frame '+n);
+      // Compare the blue background inside the clear right edge with the same row outside.
+      const blue=x=>raw[n*size+(162*108+x)*3+2];
+      assert.ok(blue(85)>blue(99)*0.72,'Dark fill obscures the glass CTA at frame '+n);
     }
   }
   if(banner) {
@@ -122,9 +125,14 @@ test('Telegram offline: clean cover, approval, album retry and exact version sel
   const make=path=>createItem({sourceId:'local',assignedTo:uid,externalId:path,renderedPath:path,templateId:'triple_circle',
       renderOptions:{tmm:true,hookPosition:'top',playerokLayout:true,actualOffer:'standard'}});
   upsertSource({id:'ig_test',type:'instagram',target:'@offline'});
-  const item=createItem({sourceId:'ig_test',assignedTo:uid,externalId:'reel',renderedPath:input,templateId:'triple_circle',
-    renderOptions:{tmm:true,hookPosition:'top',playerokLayout:true,actualOffer:'standard',offerMode:'playerok_standard',
-      pickup:{onlyTypes:['instagram'],categoryFilter:'memes'}}});
+  const previewPath=path.join(dir,'preview.mp4');
+  const renderOptions={tmm:true,tmmPreview:true,hookPosition:'top',playerokLayout:true,
+    actualOffer:'standard',offerMode:'playerok_standard',pickup:{onlyTypes:['instagram'],categoryFilter:'memes'}};
+  fs.copyFileSync(input,tmmBasePath(previewPath));
+  await renderTmmPreview(previewPath,'triple_circle',renderOptions);
+  checkOpening(previewPath,true,true);
+  const item=createItem({sourceId:'ig_test',assignedTo:uid,externalId:'reel',renderedPath:previewPath,
+    templateId:'triple_circle',renderOptions});
   await sendItemForModeration(uid,item);
   const keys=events.at(-1).reply_markup.inline_keyboard.flat();
   assert.match(events.at(-1).caption,/MULTIPLY ×3/);
@@ -142,6 +150,8 @@ test('Telegram offline: clean cover, approval, album retry and exact version sel
   await waitForTmm(item.id);
   const approved=getItemById(item.id);
   assert.equal(approved.status,'approved');
+  assert.equal(fs.existsSync(tmmBasePath(previewPath)),false);
+  assert.ok(fs.existsSync(previewPath));
   const docs=events.filter(e=>e.method==='sendDocument');
   assert.equal(docs.length,3);
   assert.ok(docs.every(e=>e.caption.includes('iPhone 15 Pro · Дубай')));
