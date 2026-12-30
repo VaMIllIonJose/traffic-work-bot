@@ -510,6 +510,28 @@
     "enabled": true
   },
   {
+    "id": "ig_krugvine_rus",
+    "type": "instagram",
+    "scope": "owner_preset",
+    "category": "memes",
+    "target": "https://www.instagram.com/krugvine.rus/reels/",
+    "label": "@krugvine.rus",
+    "template": "triple_square",
+    "enabled": true,
+    "notes": "owner_preset: без обязательного кружка, Vision выбирает оптимальную рамку, без авто-подписи"
+  },
+  {
+    "id": "ig_lisa_schitaet",
+    "type": "instagram",
+    "scope": "owner_preset",
+    "category": "memes",
+    "target": "https://www.instagram.com/lisa.schitaet/reels/",
+    "label": "@lisa.schitaet",
+    "template": "triple_square",
+    "enabled": true,
+    "notes": "owner_preset: без обязательного кружка, Vision выбирает оптимальную рамку, без авто-подписи"
+  },
+  {
     "id": "tt_search_prikoly",
     "type": "tiktok_search",
     "category": "memes",
