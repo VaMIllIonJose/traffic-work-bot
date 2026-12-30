@@ -218,6 +218,40 @@ async function ensureLiquidGlassAssets() {
 }
 
 // Vector overlay rendered by libass: animated paper plane (clipped to the glossy orb) + crisp typography.
+const VARIANT_UNIQUIFY = [
+  {
+    eq: 'brightness=0.012:contrast=1.02:saturation=1.03',
+    noise: 'alls=2:allf=t+u',
+    audioRate: 48000,
+    audioBitrate: '128k',
+    pitchMult: 1.004,
+    wmPos: [448, 1782],
+  },
+  {
+    eq: 'brightness=-0.010:contrast=1.03:saturation=0.98',
+    noise: 'alls=3:allf=t',
+    audioRate: 44100,
+    audioBitrate: '144k',
+    pitchMult: 0.996,
+    wmPos: [486, 1756],
+  },
+  {
+    eq: 'brightness=0.018:contrast=0.99:saturation=1.05',
+    noise: 'alls=2:allf=u',
+    audioRate: 48000,
+    audioBitrate: '112k',
+    pitchMult: 1.006,
+    wmPos: [412, 1804],
+  },
+];
+
+function randomAppleCreationTime(seedOffset = 0) {
+  const now = Date.now();
+  const daysBack = 14 + Math.floor(Math.random() * 540) + seedOffset * 17;
+  const jitterMs = Math.floor(Math.random() * 86_400_000);
+  return new Date(now - daysBack * 86_400_000 - jitterMs).toISOString().replace(/\.\d{3}Z$/, '.000000Z');
+}
+
 export function tmmOverlay({ duration, template, options, variant, contact = tmmContact() }) {
   const { x, y } = tmmLayout(template, options);
   const events = [];
@@ -252,6 +286,12 @@ export function tmmOverlay({ duration, template, options, variant, contact = tmm
   const handleFontSize = Math.min(58, Math.floor(880 / contact.length));
   events.push(`Dialogue: 3,${clock(begin)},${clock(end)},Sub,,0,0,0,,{\\an7\\pos(${x + 144},${y + 21})\\fad(145,0)\\blur0.6}${text}`);
   events.push(`Dialogue: 3,${clock(begin)},${clock(end)},Handle,,0,0,0,,{\\an7\\pos(${x + 142},${y + 60})\\fad(145,0)\\blur0.6}${contact}`);
+
+  // Subtle translucent anti-duplicate watermark tag strictly after frame 0 (bare cover stays clean).
+  const uniq = VARIANT_UNIQUIFY[variant] || VARIANT_UNIQUIFY[0];
+  const bareTag = String(contact).replace(/^@/, '');
+  const [wmX, wmY] = uniq.wmPos;
+  events.push(`Dialogue: 1,0:00:00.05,${clock(end)},Sub,,0,0,0,,{\\an5\\pos(${wmX},${wmY})\\fs26\\1c&HFFFFFF&\\1a&HD4&\\3a&HFF&\\4a&HFF&\\shad0\\bord0}${bareTag}`);
 
   return '[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nScaledBorderAndShadow: yes\nWrapStyle: 2\n' +
     '[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n' +
@@ -321,7 +361,9 @@ async function encode(input, output, meta, index, template, options, contact, cw
     '-f', 'rawvideo', '-pix_fmt', 'gray16le', '-s', `${GLASS_W}x${GLASS_H}`, '-i', glassAssets.ymapRaw,
   );
 
+  const uniq = VARIANT_UNIQUIFY[index] || VARIANT_UNIQUIFY[0];
   const enableExpr = `enable='gte(t,${begin.toFixed(3)})'`;
+  const frameUniqFilter = `eq=${uniq.eq},noise=${uniq.noise}`;
   filters.push(
     `[${video}]fps=30,split=2[vbase][vforglass]`,
     `[vforglass]crop=${GLASS_W}:${GLASS_H}:${px}:${py},format=rgb24[gcrop]`,
@@ -332,15 +374,34 @@ async function encode(input, output, meta, index, template, options, contact, cw
     `[grefract][pmask]alphamerge,fade=t=in:st=${begin.toFixed(3)}:d=0.145:alpha=1[glass_bg]`,
     `[${glassIdx}:v]format=rgba,fade=t=in:st=${begin.toFixed(3)}:d=0.145:alpha=1[glass_fg]`,
     `[vbase][glass_bg]overlay=x=${px}:y=${py}:shortest=1:${enableExpr}[vg1]`,
-    `[vg1][glass_fg]overlay=x=${px - GLASS_PAD}:y=${py - GLASS_PAD}:shortest=1:${enableExpr},ass=${ass}[out]`,
+    `[vg1][glass_fg]overlay=x=${px - GLASS_PAD}:y=${py - GLASS_PAD}:shortest=1:${enableExpr},${frameUniqFilter},ass=${ass}[out]`,
   );
 
+  // Subtle unique audio fingerprint per variant (different sample rate, bitrate, and ±0.5% pitch).
+  let finalAudioMap = audio;
+  if (meta.hasAudio) {
+    const srcAudioLabel = audio === '[mix]' ? '[mix]' : '[0:a]';
+    const pitchedRate = Math.round(uniq.audioRate * uniq.pitchMult);
+    const invTempo = (1 / uniq.pitchMult).toFixed(4);
+    filters.push(
+      `${srcAudioLabel}aresample=${uniq.audioRate},asetrate=${pitchedRate},aresample=${uniq.audioRate},atempo=${invTempo}[auniq]`
+    );
+    finalAudioMap = '[auniq]';
+  }
+
+  const fakeDate = randomAppleCreationTime(index);
   const rate = Math.min(6500, Math.floor(42 * 8192 / duration) - 192);
   if (rate < 550) throw new Error('Слишком длинное видео для отправки в Telegram');
   const args = ['-nostdin', '-v', 'error', '-y', ...sources, '-filter_complex_threads', '2', '-filter_complex', filters.join(';'),
-    '-map', '[out]', ...(meta.hasAudio ? ['-map', audio, '-c:a', index ? 'aac' : 'copy', ...(index ? ['-b:a', '160k'] : [])] : ['-an']),
-    '-c:v', 'libx264', '-threads', '2', '-preset', CONFIG.ffmpegPreset, '-crf', '19', '-maxrate', rate + 'k', '-bufsize', rate * 2 + 'k',
-    '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-metadata', 'title=TMM / ' + TMM_VARIANTS[index].label, output];
+    '-map', '[out]', ...(meta.hasAudio ? ['-map', finalAudioMap, '-c:a', 'aac', '-b:a', uniq.audioBitrate, '-ar', String(uniq.audioRate)] : ['-an']),
+    '-c:v', 'libx264', '-threads', '2', '-preset', CONFIG.ffmpegPreset, '-crf', String(19 + index), '-maxrate', rate + 'k', '-bufsize', rate * 2 + 'k',
+    '-pix_fmt', 'yuv420p', '-movflags', '+faststart',
+    '-map_metadata', '-1',
+    '-metadata', `creation_time=${fakeDate}`,
+    '-metadata:s:v:0', `creation_time=${fakeDate}`,
+    '-metadata:s:v:0', 'handler_name=ISO Media file produced by Apple Inc.',
+    '-metadata:s:a:0', `creation_time=${fakeDate}`,
+    output];
   await run(CONFIG.ffmpegBin, args, { cwd, timeout: 300000, maxBuffer: 2 ** 20 });
   const result = await probeVideo(output);
   if (result.sizeBytes > 49_000_000 || result.width !== meta.width || result.height !== meta.height ||
