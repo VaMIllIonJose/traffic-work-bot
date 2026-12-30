@@ -960,5 +960,27 @@
     "template": "triple_circle",
     "enabled": true,
     "notes": "owner_preset (пачка 30.12 #3)"
+  },
+  {
+    "id": "ig_cupapus1",
+    "type": "instagram",
+    "scope": "owner_preset",
+    "category": "memes",
+    "target": "https://www.instagram.com/cupapus1/reels/",
+    "label": "@cupapus1",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "owner_preset (пачка 30.12 #3)"
+  },
+  {
+    "id": "ig_hamzat_smexx",
+    "type": "instagram",
+    "scope": "owner_preset",
+    "category": "memes",
+    "target": "https://www.instagram.com/hamzat_smexx/reels/",
+    "label": "@hamzat_smexx",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "owner_preset (пачка 30.12 #3)"
   }
 ]
