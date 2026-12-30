@@ -61,7 +61,7 @@ import { approveAndStageForPublish, approvedVersions, usesTmm } from '../publish
 import { PINNED_PLAYEROK_STANDARD } from '../offers/bannerLayout.js';
 import { tmmContact } from '../video/tmm.js';
 import { devices, places, exportMovWithReport } from '../video/movExport.js';
-import os from 'node:os';
+
 import { canUseFirstComment, instagramCaption, instagramPreview, TMM_COMMENT } from '../publisher/instagramCopy.js';
 import { pickForDonor, recordDonorDecision, pausedDonors } from './instagramDonor.js';
 import { showProfiles, showProfileStart, showReplays, positionLabel } from './profileMenu.js';
@@ -208,7 +208,8 @@ function buildModerationKeyboard(itemId) {
   if (outdatedStandard(item)) kb.text('🔄 Обновить Playerok', 'mod:offer:' + itemId + ':playerok_standard').row();
   kb.text('✅ Одобрить ролик', 'mod:single:' + itemId)
     .text('🗑 Пропустить', 'mod:reject:' + itemId).row();
-  if (triple) kb.text('💎 Уникализировать ×3', 'mod:multiply:' + itemId).row();
+  if (triple) kb.text('💎 Уникализировать ×3 · MOV', 'mod:multiply:' + itemId).row()
+    .text('⚙️ Профиль MULTIPLY', 'mod:mov:'+itemId).row();
   if (!isTmmAllowedChat(item.assigned_to) && !item.template_id.startsWith('yt_reaction'))
     kb.text('🔐 Получить 3 уникальные версии · PRO', 'tmm:plan').row();
   kb.text('⬜ Квадрат', `mod:rerender:${itemId}:triple_square`)
@@ -226,12 +227,19 @@ function buildModerationKeyboard(itemId) {
 }
 
 function tmmKeyboard(id) {
-  const kb = new InlineKeyboard().text('📥 Скачать все 3 в этот чат', 'mod:versions:' + id).row();
+  const kb = new InlineKeyboard().text('📥 Повторить 3 MOV', 'mod:automov:' + id).row();
   for (const n of [1,2,3]) kb.text('Открыть '+n, 'mod:open:'+id+':'+n);
-  return kb.row().text('🎬 Экспорт MOV · HEVC', 'mod:mov:'+id);
+  return kb.row().text('📥 Альбом MP4','mod:versions:'+id).row().text('⚙️ Профиль MULTIPLY', 'mod:mov:'+id);
 }
 
-function movMenu(id,d,g) {
+function movPreset(item) {
+  const key=styleKey(item.assigned_to,item.profile_id||'');
+  const d=Number(getSetting('mov_device_'+key,'1'));
+  const g=Number(getSetting('mov_geo_'+key,String(item.assigned_to)==='7811283320' && !item.profile_id?'4':'0'));
+  return {key,d:devices[d]?d:1,g:places[g]?g:0};
+}
+
+function movMenu(id,d,g,approved) {
   const kb=new InlineKeyboard();
   const cb=(i,j)=>['mod','mov',id,i,j].join(':');
   devices.forEach(({name},i)=>kb.text((i===d?'✓ ':'')+name,cb(i,g)).row());
@@ -239,13 +247,44 @@ function movMenu(id,d,g) {
     kb.text((i===g?'✓ ':'')+city,cb(d,i));
     if(i%2) kb.row();
   });
-  for (const [n,title] of ['Классика','Тизер','Повтор','Все три файла'].entries())
+  kb.text('✅ Сохранить для профиля',cb(d,g)+':save').row();
+  if (approved) for (const [n,title] of ['Версия 1','Версия 2','Версия 3','Все три файла'].entries())
     kb.text('📥 '+title,cb(d,g)+':'+n).row();
   return {text:'🎬 MOV · HEVC · #'+id+'\nПрофиль экспорта — '+devices[d].name+
     ' · до '+devices[d].max/1000+' Мбит/с\nГео — '+places[g][0]+
-    '\nПрофиль задаёт качество сжатия. В файл записываются целевое устройство, главы и таймкод.'+
+    '\nMULTIPLY ×3 автоматически выдаёт три MOV с профилем устройства и датой.'+
     (g?' Координаты города будут видны получателю.':'')+
-    '\n\nВыбери вариант для скачивания. MP4 останутся доступны. Публикации не будет.',reply_markup:kb};
+    '\n\nСохранение действует на следующие ролики этого профиля. MP4 остаются доступны.',reply_markup:kb};
+}
+
+async function deliverMov(ctx,item,files,d,g) {
+  const failed=[];
+  for (const file of files) {
+    const key='mov_file_'+ctx.me.id+'_'+item.id+'_'+path.basename(path.dirname(file.path))+'_'+file.id+'_'+d+'_'+g;
+    const caption='#'+item.id+' · '+file.label+' · HEVC · '+devices[d].name+' · '+places[g][0];
+    let dir;
+    try {
+      const cached=getSetting(key,'');
+      if (cached) {
+        try { await ctx.replyWithDocument(cached,{caption}); continue; }
+        catch(err) {
+          if(err.error_code!==400) throw err;
+          setSetting(key,'');
+        }
+      }
+      dir=await fs.promises.mkdtemp(path.join(path.dirname(file.path),'.mov-'));
+      const {outputPath}=await runSerializedRender(()=>exportMovWithReport(file,dir,d,g));
+      const msg=await ctx.replyWithDocument(new InputFile(outputPath),{caption});
+      if(msg.document?.file_id) setSetting(key,msg.document.file_id);
+    } catch(err) {
+      console.error('[MOV]',item.id,file.id,err.message.slice(-200));
+      failed.push(file.label);
+    } finally {
+      if(dir) await fs.promises.rm(dir,{recursive:true,force:true}).catch(()=>{});
+    }
+  }
+  if (failed.length) await ctx.reply('Не доставлены MOV — '+failed.join(', ')+'. Нажми «Повторить 3 MOV» или выбери MP4.',{reply_markup:tmmKeyboard(item.id)});
+  return !failed.length;
 }
 
 function tmmSources(ctx,item) {
@@ -553,7 +592,9 @@ function buildItemCaption(item, badge = '', recipient = item.assigned_to) {
     lines.push(`Оригинал: ${escapeHtml(item.url)}`);
   }
   if (usesTmm(item) && isTmmAllowedChat(item.assigned_to) && item.status === 'pending_mod') {
-    lines.push(`💎 <b>TMM MULTIPLY ×3</b> · одобри один ролик или сразу получи три версии с контактом ${escapeHtml(tmmContact())}`);
+    const {d,g}=movPreset(item);
+    lines.push('💎 MULTIPLY ×3 · MOV · '+devices[d].name+' · '+places[g][0]+(g?' (координаты видны)':'')+' · '+escapeHtml(tmmContact()));
+
   }
 
   const isMovie = String(item.template_id || '').startsWith('movie_banner');
@@ -941,6 +982,7 @@ export function createTelegramBot() {
   }
 
   async function approveTmm(ctx, item, chatId) {
+    const {d,g}=movPreset(item);
     let approved;
     try {
       approved = await runSerializedRender(async () => {
@@ -948,26 +990,28 @@ export function createTelegramBot() {
         if (fresh?.status !== 'pending_mod' || fresh.rendered_path !== item.rendered_path) {
           throw new Error('Предпросмотр уже изменился');
         }
-        return approveAndStageForPublish(fresh);
+        return approveAndStageForPublish({...fresh,render_options:JSON.stringify({
+          ...JSON.parse(fresh.render_options||'{}'),movProfile:{d,g}
+        })});
       });
     } catch (error) {
       console.error('[TMM] Render failed', item.id, error.message.slice(-450));
-      await ctx.reply(`Не удалось собрать три версии #${item.id}. Черновик сохранён. Нажми «Одобрить» ещё раз.`);
+      await ctx.reply(`Не удалось собрать три версии #${item.id}. Черновик сохранён. Нажми «Уникализировать ×3» ещё раз.`);
       return;
     }
 
     const donor = recordDonorDecision(chatId, approved, 'approve');
     const keyboard = tmmKeyboard(item.id);
-    const badge = '✅ <b>TMM MULTIPLY ×3</b>\n1 — классика, 2 — тизер, 3 — повтор' +
+    const badge = '✅ <b>TMM MULTIPLY ×3</b>\nMOV · HEVC · '+devices[d].name+' · '+places[g][0] +
       (donor ? '\n' + donor.message : '');
     await ctx.editMessageCaption({
       caption: buildItemCaption(approved, badge), parse_mode: 'HTML', reply_markup: keyboard,
     }).catch(() => ctx.reply(badge, {parse_mode: 'HTML', reply_markup: keyboard}).catch(() => {}));
     try {
-      if (!await sendTmmVideos(ctx, approved)) return;
-      await ctx.reply('✅ Три видео выше. Скачивание ничего не публикует.', {reply_markup: keyboard}).catch(()=>{});
+      if (!await deliverMov(ctx,approved,approvedVersions(approved),d,g)) return;
+      await ctx.reply('✅ Отправлены три MOV · HEVC. Просмотр и автопостинг используют MP4.', {reply_markup: keyboard}).catch(()=>{});
     } catch (error) {
-      console.error('[TMM] Album upload failed', item.id, error.message.slice(0,200));
+      console.error('[TMM] MOV delivery failed', item.id, error.message.slice(0,200));
       await ctx.reply(`Три файла #${item.id} сохранены. Повтори получение без нового монтажа.`, {reply_markup: keyboard});
       return;
     }
@@ -2022,7 +2066,7 @@ export function createTelegramBot() {
     if (data === 'tmm:plan' || (data === 'style:tmm:on' && !isTmmAllowedChat(chatId))) {
       await ctx.answerCallbackQuery();
       const q = getUserVideoQuota(chatId, CONFIG.adminChatId);
-      return ctx.reply('🔐 TMM MULTIPLY ×3 · PRO на 30 дней\n\nОдин монтаж — три MP4. Классика, тизер и замедленный повтор. Можно скачать вместе или по одному. Публикация только после подтверждения.\n\nОбычных роликов осталось — ' +
+      return ctx.reply('🔐 TMM MULTIPLY ×3 · PRO на 30 дней\n\nОдин монтаж — три MOV · HEVC и копии MP4. Можно скачать вместе или по одному. Публикация только после подтверждения.\n\nОбычных роликов осталось — ' +
         (q.unlimited ? '∞' : q.remaining) + '.\n\nИдёт предварительная запись. Цена и лимит пока не утверждены. Кнопка откроет чат с автором. Оплата не списывается.',
         {reply_markup:new InlineKeyboard().url('Узнать о запуске', 'https://t.me/'+tmmContact().slice(1)+'?text=TMM')});
     }
@@ -3071,40 +3115,33 @@ export function createTelegramBot() {
       await ctx.answerCallbackQuery({text:'Это старый Playerok. Сначала обнови монтаж.'});
       return ctx.reply('Ролик #' + itemId + ' собран со старым баннером. Нужен новый предпросмотр.',{reply_markup:new InlineKeyboard().text('🔄 Обновить Playerok','mod:offer:'+itemId+':playerok_standard')});
     }
-    if (action === 'mov') {
+    if (action === 'mov' || action === 'automov') {
       const files=approvedVersions(item);
-      if (!isTmmAllowedChat(chatId) || files.length!==3 || String(item.assigned_to||chatId)!==chatId)
-        return ctx.answerCallbackQuery({text:'Нужны доступ TMM и три одобренные версии.',show_alert:true});
-      const key='mov_device_'+styleKey(chatId);
-      const d=Number(parts[3]??getSetting(key,'0')), g=Number(parts[4]??0);
+      if (!isTmmAllowedChat(chatId) || !usesTmm(item) || String(item.assigned_to||chatId)!==chatId)
+        return ctx.answerCallbackQuery({text:'Нет доступа TMM.',show_alert:true});
+      const preset=movPreset(item);
+      const saved=action==='automov' ? JSON.parse(item.render_options||'{}').movProfile : null;
+      const d=Number(parts[3]??saved?.d??preset.d),g=Number(parts[4]??saved?.g??preset.g);
       if (!devices[d] || !places[g]) return ctx.answerCallbackQuery({text:'Открой меню заново.'});
-      if (parts.length<6) {
-        const menu=movMenu(itemId,d,g);
+      if (action==='mov' && parts.length<6) {
+        const menu=movMenu(itemId,d,g,files.length===3);
         await ctx.answerCallbackQuery();
-        if (parts.length===3) return ctx.reply(menu.text,{reply_markup:menu.reply_markup});
+        if(parts.length===3) return ctx.reply(menu.text,{reply_markup:menu.reply_markup});
         return ctx.editMessageText(menu.text,{reply_markup:menu.reply_markup}).catch(()=>{});
       }
-      const n=Number(parts[5]);
-      const selected=n===3?files:[files[n]];
-      if (selected.some(f=>!f || !fs.existsSync(f.path)))
-        return ctx.answerCallbackQuery({text:'Исходный MP4 недоступен.',show_alert:true});
-      setSetting(key,String(d));
-      const job=(async()=>{
-        const dir=await fs.promises.mkdtemp(path.join(os.tmpdir(),'tmm-mov-'));
-        try {
-          for (const file of selected) {
-            try {
-              const { outputPath: out } = await runSerializedRender(()=>exportMovWithReport(file,dir,d,g));
-              await ctx.replyWithDocument(new InputFile(out),{caption:'#'+itemId+' · '+file.label+' · HEVC · '+devices[d].name+' · '+places[g][0]+'\n\nВидео выглядят как одно — но это не так. Для площадок каждое из них уникально.'});
-            } catch(err) {
-              console.error('[MOV]',itemId,file.id,err.message.slice(-250));
-              await ctx.reply('Ошибка экспорта или доставки MOV · '+file.label+'. Можно повторить отдельно. MP4 сохранён.');
-            }
-          }
-        } finally { await fs.promises.rm(dir,{recursive:true,force:true}); }
-      })().catch(err=>console.error('[MOV]',itemId,err.message)).finally(()=>tmmJobs.delete(itemId));
+      if (parts[5]==='save') {
+        setSetting('mov_device_'+preset.key,String(d));
+        setSetting('mov_geo_'+preset.key,String(g));
+        await ctx.answerCallbackQuery({text:'Профиль сохранён'});
+        return ctx.editMessageText('✅ MULTIPLY ×3 · '+devices[d].name+' · '+places[g][0]+(g?' · координаты будут видны получателям':'')+'\nВернись к ролику и нажми ×3.');
+      }
+      const n=action==='automov'?3:Number(parts[5]);
+      if(files.length!==3 || !Number.isInteger(n) || n<0 || n>3)
+        return ctx.answerCallbackQuery({text:'Сначала одобри три версии.',show_alert:true});
+      const job=deliverMov(ctx,item,n===3?files:[files[n]],d,g)
+        .catch(err=>console.error('[MOV]',itemId,err.message)).finally(()=>tmmJobs.delete(itemId));
       tmmJobs.set(itemId,job);
-      return ctx.answerCallbackQuery({text:'Готовлю MOV. Пришлю файлом в этот чат.'});
+      return ctx.answerCallbackQuery({text:'Отправлю MOV в этот чат.'});
     }
     if (action === 'open') {
       const n=Number(parts[3]);
@@ -3113,7 +3150,7 @@ export function createTelegramBot() {
       await ctx.answerCallbackQuery({text:'Открываю версию '+n});
       const keyboard=new InlineKeyboard()
         .text('📥 Скачать MP4','mod:download:'+itemId+':'+n)
-        .text('🚀 Выложить','ap:pub:'+itemId+':'+n+':opened');
+        .text('🚀 Выложить MP4','ap:pub:'+itemId+':'+n+':opened');
       return sendOneTmm(ctx,file,keyboard).catch(()=>ctx.reply('Не удалось открыть видео. Можно скачать MP4 отдельно.',{
         reply_markup:new InlineKeyboard().text('📥 Скачать MP4','mod:download:'+itemId+':'+n)
       }));
@@ -3174,7 +3211,7 @@ export function createTelegramBot() {
           .catch(error => console.error('[TMM] Approval failed', item.id, error.message))
           .finally(() => tmmJobs.delete(itemId));
         tmmJobs.set(itemId, job);
-        await ctx.answerCallbackQuery({text:'Готовлю три версии TMM. Пришлю их одним альбомом.'});
+        await ctx.answerCallbackQuery({text:'Готовлю три MOV · HEVC. Пришлю по одному файлу.'});
         return;
       }
       try {

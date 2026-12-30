@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { CONFIG } from '../config.js';
 import { probeVideo } from './probe.js';
+import { addMovTracks, MOV_RESERVE } from './movTracks.js';
 
 const run = promisify(execFile);
 export const devices = [
@@ -61,9 +62,9 @@ export async function exportMovWithReport(file, dir, deviceIndex, placeIndex) {
       '-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1',
       '-c:v', 'libx265', '-preset', 'veryfast', '-x265-params', 'pools=2:frame-threads=2:log-level=error',
       '-crf', String(device.crf), '-maxrate', `${rate}k`, '-bufsize', `${rate * 2}k`, '-tag:v', 'hvc1',
-      '-pix_fmt', 'yuv420p',
+      '-vf','scale=out_color_matrix=bt709','-colorspace','bt709','-color_trc','bt709','-color_primaries','bt709','-pix_fmt', 'yuv420p',
       '-c:a', 'aac', '-ar', String(device.audioRate), '-b:a', device.audioBitrate,
-      '-movflags', '+faststart+use_metadata_tags',
+      '-movflags', '+use_metadata_tags','-moov_size',String(MOV_RESERVE),
       ...(device.make ? ['-metadata:s:v:0', 'handler_name=Core Media Video', '-metadata:s:a:0', 'handler_name=Core Media Audio'] : []),
       ...Object.entries(tags).flatMap(([k, v]) => ['-metadata', `${k}=${v}`]),
       output,
@@ -71,6 +72,7 @@ export async function exportMovWithReport(file, dir, deviceIndex, placeIndex) {
     { timeout: 600_000 }
   );
 
+  await addMovTracks(output,src);
   const out = await probeVideo(output);
   if (
     out.codec !== 'hevc' ||

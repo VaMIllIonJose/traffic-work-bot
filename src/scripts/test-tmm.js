@@ -76,6 +76,8 @@ test('Telegram offline: clean cover, approval, album retry and exact version sel
   let failUpload=true,cache=true;
   bot.api.config.use(async(_,method,payload)=>{
     events.push({method,...payload});
+    if (method==='sendDocument' && payload.caption?.includes('HEVC'))
+      return {ok:true,result:{message_id:4,document:{file_id:'mov-'+payload.caption}}};
     if (method==='sendMediaGroup' && failUpload) {
       failUpload=false;
       throw new Error('test delivery failure');
@@ -113,15 +115,24 @@ test('Telegram offline: clean cover, approval, album retry and exact version sel
   const pub='ap:pub:'+item.id;
   await tap(pub);
   assert.equal(forms.length,0);
+  await tap('mod:mov:'+item.id+':1:4:save');
   await tap(multiply);
   await tap('mod:approve:'+item.id);
   await tap('mod:reject:'+item.id);
   await waitForTmm(item.id);
   const approved=getItemById(item.id);
   assert.equal(approved.status,'approved');
+  const docs=events.filter(e=>e.method==='sendDocument');
+  assert.equal(docs.length,3);
+  assert.ok(docs.every(e=>e.caption.includes('iPhone 15 Pro · Дубай')));
+  assert.equal(events.filter(x=>x.method==='sendMediaGroup').length,0);
+  const menu=events.at(-1).reply_markup.inline_keyboard;
+  await tap(menu[0][0].callback_data);
+  await waitForTmm(item.id);
+  assert.deepEqual(events.filter(e=>e.method==='sendDocument').slice(-3).map(x=>x.document),docs.map(e=>'mov-'+e.caption));
+  await tap('mod:versions:'+item.id);
   assert.equal(events.filter(x=>x.method==='sendMediaGroup').length,1);
   assert.equal(events.filter(x=>x.method==='sendVideo' && x.caption?.startsWith('TMM ')).length,3);
-  const menu=events.at(-1).reply_markup.inline_keyboard;
   assert.deepEqual(menu[1].map(k=>k.text),['Открыть 1','Открыть 2','Открыть 3']);
   assert.ok(!menu.flat().some(k=>k.callback_data.startsWith('ap:')));
   await tap(pub+':1');
@@ -137,7 +148,7 @@ test('Telegram offline: clean cover, approval, album retry and exact version sel
   await tap('mod:versions:'+item.id);
   assert.deepEqual(events.slice(beforeRetry).filter(e=>e.method==='sendVideo').map(e=>e.video),['saved-1','saved-2','saved-3']);
   await tap('mod:mov:'+item.id);
-  assert.match(events.at(-1).text,/Без гео/);
+  assert.match(events.at(-1).text,/Дубай/);
   await tap('mod:mov:'+item.id+':1:1');
   assert.match(events.at(-1).text,/Лос-Анджелес/);
   await tap('mod:mov:'+item.id+':1:1:0');
