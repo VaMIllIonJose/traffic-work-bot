@@ -237,8 +237,9 @@
     "target": "https://www.instagram.com/armadillo.8577254/reels/",
     "label": "Instagram Мемы: @armadillo.8577254",
     "template": "triple_circle",
-    "enabled": false,
-    "notes": "Донор мемов от пользователя (Monid.ai без cookies) | отключён по аудиту 30.12.2026"
+    "enabled": true,
+    "notes": "owner_preset (возвращён владельцем 30.12)",
+    "scope": "owner_preset"
   },
   {
     "id": "ig_layba97009",
