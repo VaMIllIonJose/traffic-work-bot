@@ -949,5 +949,16 @@
     "template": "triple_circle",
     "enabled": true,
     "notes": "owner_preset (пачка 30.12 #3)"
+  },
+  {
+    "id": "ig_ted_dybearreels",
+    "type": "instagram",
+    "scope": "owner_preset",
+    "category": "memes",
+    "target": "https://www.instagram.com/ted.dybearreels/reels/",
+    "label": "@ted.dybearreels",
+    "template": "triple_circle",
+    "enabled": true,
+    "notes": "owner_preset (пачка 30.12 #3)"
   }
 ]
