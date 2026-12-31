@@ -28,82 +28,92 @@ async function getRusOcrWorker() {
   return rusOcrWorkerPromise;
 }
 
+const BANNED_CLICKBAIT_RE =
+  /(досмотри|смотри\s+до\s+конца|жди\s+концовк|концовка\s+убил|это\s+надо\s+видеть|подпишись|подписывайся|ставь\s+лайк|ссылка\s+в\s+шапке|продолжение\s+в)/i;
+
+// Donors that use pure clean framing without generated top/bottom text hooks
+export const CLEAN_NO_HOOK_SOURCES = new Set(['ig_krugvine_rus', 'ig_lisa_schitaet']);
+
 const TOPIC_RULES = [
   {
     re: /(мотивац|мотиватор|поднять|вдохнов|успех|дисциплин)/i,
-    hooks: ['ОТМЕТЬ МОТИВАТОРА', 'КОГДА НУЖНА МОТИВАЦИЯ', 'СКИНЬ ГЛАВНОМУ МОТИВАТОРУ'],
+    hooks: ['СКИНЬ ГЛАВНОМУ МОТИВАТОРУ', 'ОТМЕТЬ СВОЕГО МОТИВАТОРА', 'КОГДА ВКЛЮЧИЛ ДИСЦИПЛИНУ'],
+  },
+  {
+    re: /(стройк|строит|ремонт|прораб|цемент|кирпич|перфоратор|плитк|электрик|сантехник)/i,
+    hooks: ['СКИНЬ МАСТЕРУ РЕМОНТА', 'ОТПРАВЬ ТОМУ КТО В РЕМОНТЕ', 'КОГДА НАНЯЛ БРИГАДУ'],
   },
   {
     re: /(велик|велосипед|самокат|scooter|байк|мотоцикл|мопед)/i,
-    hooks: ['СКИНЬ ДРУГУ НА ВЕЛИКЕ', 'СМОТРИ ДО КОНЦА', 'КАК ТАК ВЫШЛО?!'],
+    hooks: ['СКИНЬ ДРУГУ НА ДВУХ КОЛЁСАХ', 'ОТПРАВЬ ТОМУ САМОМУ ГОНЩИКУ', 'КОГДА ВЫЕХАЛ ПРОКАТИТЬСЯ'],
   },
   {
     re: /(tt_shock|повезло|нежданчик|чудом|улетел|пролетел|сальто)/i,
-    hooks: ['СМОТРИ ДО КОНЦА', 'КАК ТАК ВЫШЛО?!', 'В МИЛЛИМЕТРЕ...', 'ЖДИ КОНЦОВКУ'],
+    hooks: ['ОТПРАВЬ БЕЗ КОНТЕКСТА', 'В МИЛЛИМЕТРЕ ОТ ФЕЙЛА', 'СКИНЬ ВЕЗУЧЕМУ ДРУГУ'],
   },
   {
     re: /(коты|котов|кошк|котя|котик|мяу|cat|kitty|kitten|питомц)/i,
-    hooks: ['СКИНЬ ЛЮБИТЕЛЮ КОТОВ', 'КОГДА У ТЕБЯ ЕСТЬ КОТ', 'КОТЫ КАК ВСЕГДА'],
+    hooks: ['СКИНЬ ВЛАДЕЛЬЦУ КОТА', 'КОГДА В ДОМЕ ЕСТЬ КОТ', 'ОТПРАВЬ КОШАТНИКУ'],
   },
   {
     re: /(собак|пёс|пес\b|щен|животн|звер|animal|dog|pet)/i,
-    hooks: ['СКИНЬ ЛЮБИТЕЛЮ ЖИВОТНЫХ', 'ЗВЕРИ ЖГУТ', 'ДОСМОТРИ ДО КОНЦА'],
+    hooks: ['СКИНЬ ВЛАДЕЛЬЦУ ПСА', 'ОТПРАВЬ ЛЮБИТЕЛЮ ЖИВОТНЫХ', 'КОГДА ЗАВЁЛ ПИТОМЦА'],
   },
   {
     re: /(работ|офис|начальник|босс|пятниц|понедельник|коллег|зарплат|смен)/i,
-    hooks: ['СКИНЬ КОЛЛЕГЕ', 'ЖИЗА НА РАБОТЕ', 'КОГДА ПРИШЁЛ НА РАБОТУ'],
+    hooks: ['СКИНЬ КОЛЛЕГЕ ПО РАБОТЕ', 'ОТПРАВЬ В РАБОЧИЙ ЧАТ', 'КОГДА ВЫШЕЛ НА СМЕНУ'],
   },
   {
     re: /(деньг|денег|бабл|кредит|долг|ипотек|миллион|богат|цен[аы])/i,
-    hooks: ['СКИНЬ ТОМУ, КТО ЖДЁТ ЗП', 'ЖИЗА ПРО ДЕНЬГИ', 'КОГДА ПРИШЛА ЗАРПЛАТА'],
+    hooks: ['СКИНЬ ТОМУ КТО ЖДЁТ ЗП', 'КОГДА ПРИШЛА ЗАРПЛАТА', 'ОТПРАВЬ ТРАНЖИРЕ'],
   },
   {
     re: /(утро|утром|спать|будильник|не высп|подъём|подъем)/i,
-    hooks: ['ЖИЗА КАЖДОЕ УТРО', 'СКИНЬ СОННОМУ ДРУГУ', 'КОГДА ПРОЗВЕНЕЛ БУДИЛЬНИК'],
+    hooks: ['СКИНЬ СОННОМУ ДРУГУ', 'КОГДА ПРОЗВЕНЕЛ БУДИЛЬНИК', 'КАЖДОЕ УТРО ПОНЕДЕЛЬНИКА'],
   },
   {
     re: /(магазин|касс|пятёрочк|пятерочк|продукт|покупк|скидк|очеред)/i,
-    hooks: ['ОБЫЧНЫЙ ПОХОД В МАГАЗИН', 'ЖИЗА НА КАССЕ', 'СКИНЬ ДРУГУ'],
+    hooks: ['ЗАШЁЛ ТОЛЬКО ЗА ХЛЕБОМ', 'СКИНЬ ЛЮБИТЕЛЮ АКЦИЙ', 'ЗНАКОМАЯ СИТУАЦИЯ НА КАССЕ'],
   },
   {
-    re: /(машин|авто\b|водител|дтп|дорог|гаи|дпс|прав[аы]\b|парковк|рул[ья])/i,
-    hooks: ['СКИНЬ ВОДИТЕЛЮ', 'НА ДОРОГАХ КАК ВСЕГДА', 'ВОДИТЕЛИ ПОЙМУТ'],
+    re: /(машин|авто\b|водител|дтп|дорог|гаи|дпс|прав[аы]\b|парковк|рул[ья]|бмв|мерс|китайц)/i,
+    hooks: ['ОТПРАВЬ ВЛАДЕЛЬЦУ АВТО', 'СКИНЬ ТОМУ КТО ЗА РУЛЁМ', 'ВОДИТЕЛИ СРАЗУ ПОЙМУТ'],
   },
   {
     re: /(метро|автобус|маршрутк|трамвай|поезд|такси|транспорт)/i,
-    hooks: ['ОБЫЧНЫЙ ДЕНЬ В ТРАНСПОРТЕ', 'В МЕТРО КАК ВСЕГДА', 'СКИНЬ ДРУГУ'],
+    hooks: ['СКИНЬ ЛЮБИТЕЛЮ ТАКСИ', 'УТРО В ЧАС ПИК', 'ОТПРАВЬ ПОПУТЧИКУ'],
   },
   {
     re: /(девушк|парен|жен[ауы]|муж\b|отношен|свадьб|любов|свидан)/i,
-    hooks: ['СКИНЬ ВТОРОЙ ПОЛОВИНКЕ', 'ЖИЗА В ОТНОШЕНИЯХ', 'СКИНЬ ПАРЕ'],
+    hooks: ['ОТПРАВЬ ВТОРОЙ ПОЛОВИНКЕ', 'СКИНЬ И НИЧЕГО НЕ ПИШИ', 'ЗНАКОМО КАЖДОЙ ПАРЕ'],
   },
   {
     re: /(школ|учёб|учеб|экзамен|универ|учител|урок|физр|студент|пар[аы]\b)/i,
-    hooks: ['СКИНЬ ОДНОКЛАССНИКУ', 'ЖИЗА ИЗ ШКОЛЫ', 'СТУДЕНТЫ ПОЙМУТ'],
+    hooks: ['СКИНЬ ОДНОКРУППНИКУ', 'ОТПРАВЬ ЛУЧШЕМУ СОСЕДУ ПО ПАРТЕ', 'СТУДЕНТЫ ПОЙМУТ СРАЗУ'],
   },
   {
     re: /(ед[аыу]|кухн|готов|шашлык|пицц|бургер|поесть|диет|голод|кофе|чай)/i,
-    hooks: ['СКИНЬ ЛЮБИТЕЛЮ ПОЕСТЬ', 'КОГДА ЗАХОТЕЛ ПОЕСТЬ', 'ЖИЗА НА КУХНЕ'],
+    hooks: ['СКИНЬ ТОМУ КТО НА ДИЕТЕ', 'ОТПРАВЬ ЛЮБИТЕЛЮ ПОЕСТЬ', 'Я В ДВА ЧАСА НОЧИ'],
   },
   {
     re: /(спорт|зал\b|качал|футбол|трениров|бой\b|бокс|бег\b|пресс|турник)/i,
-    hooks: ['СКИНЬ ДРУГУ ПО ЗАЛУ', 'СПОРТСМЕНЫ ПОЙМУТ', 'ОТМЕТЬ СПОРТСМЕНА'],
+    hooks: ['СКИНЬ НАПАРНИКУ ПО ЗАЛУ', 'КОГДА ОБЕЩАЛ НАЧАТЬ С ПОНЕДЕЛЬНИКА', 'ОТПРАВЬ СПОРТСМЕНУ'],
   },
   {
     re: /(мам[ауы]|бат[яи]|отец|пап[ауы]|ребён|ребен|дети|сын\b|дочь|бабушк)/i,
-    hooks: ['СКИНЬ РОДИТЕЛЯМ', 'СЕМЕЙНАЯ ЖИЗА', 'БАТЯ В ДЕЛЕ'],
+    hooks: ['ОТПРАВЬ В СЕМЕЙНЫЙ ЧАТ', 'КОГДА БАТЯ ВЗЯЛСЯ ЗА ДЕЛО', 'УЗНАЛИ СВОИХ РОДИТЕЛЕЙ?'],
   },
   {
     re: /(друг|брат|кент|кореш|пацан|компани|тусовк)/i,
-    hooks: ['ОТМЕТЬ ТАКОГО ДРУГА', 'СКИНЬ ЛУЧШЕМУ ДРУГУ', 'У КАЖДОГО ЕСТЬ ТАКОЙ ДРУГ'],
+    hooks: ['У КАЖДОГО ЕСТЬ ТАКОЙ ДРУГ', 'СКИНЬ ЛУЧШЕМУ КЕНТУ', 'ОТПРАВЬ И НЕ ОБЪЯСНЯЙ'],
   },
   {
     re: /(игр[аыу]|гейм|комп|дота|кс\b|майнкрафт|тиммейт|катка)/i,
-    hooks: ['СКИНЬ ТИММЕЙТУ', 'ГЕЙМЕРЫ ПОЙМУТ', 'ОТМЕТЬ ДРУГА ПО ИГРАМ'],
+    hooks: ['СКИНЬ СВОЕМУ ТИММЕЙТУ', 'КОГДА ЗАШЛИ НА ОДНУ КАТКУ', 'ОТПРАВЬ В ИГРОВОЙ ЧАТ'],
   },
   {
     re: /(фейл|fail|пранк|prank|упал|разбил|сломал)/i,
-    hooks: ['ДОСМОТРИ ДО КОНЦА', 'КОНЦОВКА УБИЛА', 'ЭТО НАДО ВИДЕТЬ'],
+    hooks: ['СКИНЬ МАСТЕРУ НЕЛОВКИХ СИТУАЦИЙ', 'ОТПРАВЬ БЕЗ КОНТЕКСТА', 'У КАЖДОГО ЕСТЬ ТАКОЙ ДРУГ'],
   },
 ];
 
@@ -186,12 +196,15 @@ function wrapTwoLines(text, maxLineLen = 22) {
  * Picks a contextual 1-2 line Russian hook caption matching the video's actual idea/topic.
  */
 export function pickContextualHookLines(rawCaption = '', sourceId = '', extraOcrText = '') {
+  if (CLEAN_NO_HOOK_SOURCES.has(String(sourceId || '').trim())) {
+    return [];
+  }
   const cleaned = stripHashtagsAndNoise(rawCaption);
   const hasCyrillic = /[а-яё]/i.test(cleaned);
 
-  // 1. If the video has a crisp short Russian title/caption (6..42 chars), use it directly!
-  if (hasCyrillic && cleaned.length >= 6 && cleaned.length <= 42) {
-    return wrapTwoLines(cleaned.toUpperCase(), 20);
+  // 1. If the video has a crisp short Russian title/caption (6..34 chars) and is NOT stale clickbait, prefer single-line!
+  if (hasCyrillic && cleaned.length >= 6 && cleaned.length <= 34 && !BANNED_CLICKBAIT_RE.test(cleaned)) {
+    return wrapTwoLines(cleaned.toUpperCase(), 24);
   }
 
   // 2. Otherwise match topic keywords across the full raw caption + OCR on-screen Russian text + sourceId
@@ -199,22 +212,24 @@ export function pickContextualHookLines(rawCaption = '', sourceId = '', extraOcr
   for (const rule of TOPIC_RULES) {
     if (rule.re.test(haystack)) {
       const picked = rule.hooks[Math.floor(Math.random() * rule.hooks.length)];
-      return wrapTwoLines(picked, 20);
+      return wrapTwoLines(picked, 24);
     }
   }
 
   // 3. Fallback to templates.json list
   try {
     const cfg = loadTemplatesConfig();
-    const list = Array.isArray(cfg.topHookTexts) ? cfg.topHookTexts.filter(Boolean) : [];
+    const list = Array.isArray(cfg.topHookTexts)
+      ? cfg.topHookTexts.filter((t) => Boolean(t) && !BANNED_CLICKBAIT_RE.test(t))
+      : [];
     if (list.length) {
       const picked = list[Math.floor(Math.random() * list.length)];
-      return wrapTwoLines(picked, 20);
+      return wrapTwoLines(picked, 24);
     }
   } catch {
     // ignore
   }
-  return ['ОТПРАВЬ ДРУГУ'];
+  return ['ОТПРАВЬ ТОМУ САМОМУ'];
 }
 
 async function generateAiVideoHook(inputPath, duration, rawCaption, ocrText) {
@@ -254,12 +269,14 @@ async function generateAiVideoHook(inputPath, duration, rawCaption, ocrText) {
       .slice(0, 220);
 
     const prompt =
-      'Ты редактор вирусных мемных Shorts/Reels/TikTok. ' +
-      'Внимательно посмотри на эти кадры и прочитай русские субтитры прямо на видео. ' +
-      'Придумай ОДНУ короткую нейтральную русскую подпись-крючок СТРОГО про то, что реально происходит в кадре (например: если в кадре робот-пылесос — "СКИНЬ ВЛАДЕЛЬЦУ ПЫЛЕСОСА" или "КОГДА КУПИЛ ПЫЛЕСОС", если кот — "КОТЫ КАК ВСЕГДА", если велик/спорт — "ОТМЕТЬ МОТИВАТОРА"). ' +
-      'Строгие правила: 2-4 слова, МАКСИМУМ 26 символов, ЗАГЛАВНЫМИ БУКВАМИ, без мата, без эмодзи, без кавычек, без хештегов, без упоминаний площадок. ' +
-      (contextHint ? `Русский текст из ролика: ${contextHint}. ` : '') +
-      'Верни ТОЛЬКО готовую короткую фразу.';
+      'Ты главный редактор вирусных Reels и TikTok с акцентом на метрику Sends per Reach (пересылки в ЛС). ' +
+      'Посмотри на кадры и прочитай русские субтитры в кадре. ' +
+      'Напиши ОДНУ ультра-короткую триггерную подпись В ОДНУ СТРОКУ, которая заставит зрителя переслать ролик другу/паре/коллеге или узнать себя ' +
+      '(примеры: "ОТПРАВЬ ВЛАДЕЛЬЦУ БМВ", "СКИНЬ ТОМУ КТО НА ДИЕТЕ", "У КАЖДОГО ЕСТЬ ТАКОЙ ДРУГ", "КОГДА БАТЯ ВЗЯЛСЯ ЗА РЕМОНТ", "СКИНЬ И НИЧЕГО НЕ ПИШИ"). ' +
+      'СТРОГО ЗАПРЕЩЕНО писать выгоревшие штампы: "ДОСМОТРИ ДО КОНЦА", "СМОТРИ ДО КОНЦА", "ЭТО НАДО ВИДЕТЬ", "КОНЦОВКА УБИЛА", "ШОК". ' +
+      'Правила: 2-4 слова, МАКСИМУМ 24 символа, ЗАГЛАВНЫМИ БУКВАМИ, без мата, без эмодзи, без кавычек, без хештегов. ' +
+      (contextHint ? `Контекст из ролика: ${contextHint}. ` : '') +
+      'Верни ТОЛЬКО готовую фразу.';
 
     const aiRes = await generateAiText({ prompt, imagePaths: framePaths, timeoutMs: 10_000 });
     if (!aiRes?.text) return null;
@@ -271,15 +288,16 @@ async function generateAiVideoHook(inputPath, duration, rawCaption, ocrText) {
       .toUpperCase();
     const words = cleaned.split(/\s+/).filter(Boolean);
     const lastWord = words[words.length - 1] || '';
-    // Reject truncated/broken fragments (like "ГДЕ КУ") — require >=2 words, >=9 chars, last word >=3 chars
+    // Reject truncated/broken fragments or banned clickbait clichés
     if (
       /[А-ЯЁ]/i.test(cleaned) &&
+      !BANNED_CLICKBAIT_RE.test(cleaned) &&
       cleaned.length >= 9 &&
-      cleaned.length <= 36 &&
+      cleaned.length <= 34 &&
       words.length >= 2 &&
       lastWord.length >= 3
     ) {
-      return wrapTwoLines(cleaned, 20);
+      return wrapTwoLines(cleaned, 24);
     }
     return null;
   } catch {
@@ -299,6 +317,9 @@ export async function pickContextualHookLinesAsync(
   inputPath = '',
   duration = 10
 ) {
+  if (CLEAN_NO_HOOK_SOURCES.has(String(sourceId || '').trim())) {
+    return [];
+  }
   // 1. Try AI Router (Gemini Vision -> OpenRouter -> Groq) FIRST — 0 MB RAM and <1s!
   const aiLines = await generateAiVideoHook(inputPath, duration, rawCaption, '');
   if (aiLines?.length) return aiLines;

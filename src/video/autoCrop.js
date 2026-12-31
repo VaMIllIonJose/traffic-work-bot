@@ -446,25 +446,45 @@ async function detectDonorContentBoxWithVision(videoPath, meta) {
       'Analyze this vertical video frame carefully. We want to crop ONLY the clean inner meme video, ' +
       'completely EXCLUDING any donor background (like sunset/minecraft/trees/black bars), any donor ad banners (like blue/yellow Playerok, "ПОДПИСКИ И СЕРВИСЫ", "ИГРЫ И ДОНАТ"), ' +
       'any rounded-rectangle/circle outer borders, and any large top white emoji/caption bars.\n' +
+      'Also set "frameShape":"square" if a circular mask would cut off burned-in subtitles, wide two-person action near corners, or essential corner details; otherwise "frameShape":"circle".\n' +
       'Return ONLY valid JSON in one of these 3 formats:\n' +
       '1) If the video is inside a CIRCLE or ROUNDED BOX or LETTERBOX over a separate background, or has an ad banner / big white caption+emoji strip at top/bottom:\n' +
-      '   {"mode":"box","x1":0.08,"y1":0.32,"x2":0.92,"y2":0.76}\n' +
+      '   {"mode":"box","x1":0.08,"y1":0.32,"x2":0.92,"y2":0.76,"frameShape":"circle"}\n' +
       '   where x1,y1,x2,y2 are normalized 0..1 coordinates STRICTLY INSIDE the clean video content (zero donor banner pixels, zero donor background corners, zero white emoji bars!).\n' +
       '2) If a donor ad banner (Playerok / logo) sits RIGHT IN THE MIDDLE of the action and cannot be cropped out while keeping at least 35% of the frame:\n' +
       '   {"mode":"reject","reason":"banner covers center"}\n' +
       '3) If the ENTIRE frame is already clean full-screen video with NO donor background, NO ad banner, NO inner frame/circle, and NO big white emoji strip:\n' +
-      '   {"mode":"full"}';
+      '   {"mode":"full","frameShape":"square"}';
 
     const aiRes = await generateAiText({ prompt, imagePaths: [framePath], timeoutMs: 10_000, requireVision: true });
     if (!aiRes?.text) return null;
     const match = aiRes.text.match(/\{[\s\S]*?\}/);
     if (!match) return null;
     const parsed = JSON.parse(match[0]);
+    const preferSquare = parsed?.frameShape === 'square';
 
     if (parsed?.mode === 'reject') {
       return {
         rejectUnremovableBanner: true,
         reason: String(parsed.reason || 'чужой баннер перекрывает видео'),
+      };
+    }
+    if (parsed?.mode === 'full') {
+      if (!preferSquare) return null;
+      const side = makeEven(meta.width);
+      const cropY = meta.height > side
+        ? makeEvenCoord(Math.max(0, Math.min(meta.height - side, Math.round((meta.height - side) * 0.34))))
+        : 0;
+      console.log(
+        `[autoCrop] Vision Auto-Frame выбрал скруглённый квадрат (широкий кадр / субтитры по углам, provider=${aiRes.provider})`
+      );
+      return {
+        cropX: 0,
+        cropY,
+        cropW: side,
+        cropH: Math.min(side, makeEven(meta.height - cropY)),
+        splitDetected: false,
+        preferSquare: true,
       };
     }
     if (parsed?.mode !== 'box') return null;
@@ -504,7 +524,8 @@ async function detectDonorContentBoxWithVision(videoPath, meta) {
       cropW,
       cropH,
       splitDetected: false,
-      circleDetected: true,
+      circleDetected: !preferSquare,
+      preferSquare,
       circleCenterX: Math.round(cropX + cropW / 2),
       circleCenterY: Math.round(cropY + cropH / 2),
       circleRadius: Math.round(Math.min(cropW, cropH) / 2),

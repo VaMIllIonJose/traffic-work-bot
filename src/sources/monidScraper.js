@@ -65,21 +65,38 @@ async function requestMonid(endpoint, input, cacheKey) {
   return output;
 }
 
-export function computeViralEngagementScore({ views = 0, likes = 0, comments = 0, shares = 0 }) {
+export function computeViralEngagementScore({
+  views = 0,
+  likes = 0,
+  comments = 0,
+  shares = 0,
+  durationSeconds = 0,
+}) {
   const v = Math.max(0, Number(views) || 0);
   const l = Math.max(0, Number(likes) || 0);
   const c = Math.max(0, Number(comments) || 0);
   const s = Math.max(0, Number(shares) || 0);
+  const dur = Math.max(0, Number(durationSeconds) || 0);
 
-  // Real funny situations & skits drive comments & shares (people tag/send to friends!)
-  const weighted = v + c * 260 + s * 30 + l * 10;
+  // Real funny situations & skits drive DM shares (Sends per Reach = #1 cold feed signal) & comments!
+  const weighted = v + c * 260 + s * 140 + l * 10;
   if (v <= 0) return weighted;
 
-  const er = (l + c * 12 + s * 5) / v;
+  const er = (l + c * 12 + s * 10) / v;
+  const shareRate = s / v;
   let mult = 1.0;
-  if (er >= 0.08 && c >= 30) mult = 2.0;
-  else if (er >= 0.04 && c >= 15) mult = 1.45;
+  if (er >= 0.08 && (c >= 30 || s >= 150)) mult = 2.0;
+  else if (er >= 0.04 && (c >= 15 || s >= 60)) mult = 1.45;
   else if (v >= 100_000 && c < 15 && s < 40) mult = 0.25; // likely low-value clickbait/static meme
+
+  // Extra boost for high DM Share-to-View velocity (Sends per Reach)
+  if (shareRate >= 0.03 && s >= 25) mult *= 1.55;
+  else if (shareRate >= 0.015 && s >= 15) mult *= 1.28;
+
+  // Golden viral duration window (9-23s holds 65-85%+ completion & reloops on cold reels)
+  if (dur >= 9 && dur <= 23) mult *= 1.35;
+  else if (dur > 23 && dur <= 32) mult *= 1.05;
+  else if (dur > 42) mult *= 0.65;
 
   return Math.round(weighted * mult);
 }
@@ -101,7 +118,7 @@ function normalizeAndSort(rawList, limit) {
     const likes = Number(v.likes || v.diggCount || 0);
     const comments = Number(v.comments || v.commentCount || 0);
     const shares = Number(v.shares || v.shareCount || 0);
-    const score = computeViralEngagementScore({ views, likes, comments, shares });
+    const score = computeViralEngagementScore({ views, likes, comments, shares, durationSeconds: dur });
 
     entries.push({
       externalId: id,

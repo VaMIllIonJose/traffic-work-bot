@@ -61,6 +61,94 @@ async function runFfmpeg(args) {
   }
 }
 
+async function detectDeadAirTrim(inputPath, meta, effectiveEndSec) {
+  if (!effectiveEndSec || effectiveEndSec < 4.5) {
+    return { startTrimSec: 0, endSec: effectiveEndSec };
+  }
+  let startTrimSec = 0;
+  let endSec = effectiveEndSec;
+
+  // 1. Probe first 0.75s for black flash or dead-air silence before action/speech starts
+  try {
+    const headArgs = [
+      '-hide_banner',
+      '-t', '0.75',
+      '-i', inputPath,
+      '-vf', 'blackdetect=d=0.05:pix_th=0.10',
+      ...(meta.hasAudio ? ['-af', 'silencedetect=n=-38dB:d=0.14'] : ['-an']),
+      '-f', 'null',
+      '-',
+    ];
+    const { stderr } = await execFileAsync(CONFIG.ffmpegBin, headArgs, {
+      maxBuffer: 4 * 1024 * 1024,
+      timeout: 8_000,
+    });
+    const log = String(stderr || '');
+    for (const m of log.matchAll(/black_start:([0-9.]+)\s+black_end:([0-9.]+)/g)) {
+      const bs = Number(m[1]);
+      const be = Number(m[2]);
+      if (bs <= 0.05 && be >= 0.05 && be <= 0.60) {
+        startTrimSec = Math.max(startTrimSec, be);
+      }
+    }
+    if (meta.hasAudio) {
+      const sm = log.match(/silence_start:\s*([0-9.]+)[\s\S]*?silence_end:\s*([0-9.]+)/);
+      if (sm) {
+        const ss = Number(sm[1]);
+        const se = Number(sm[2]);
+        if (ss <= 0.05 && se >= 0.16 && se <= 0.62) {
+          startTrimSec = Math.max(startTrimSec, Math.max(0, se - 0.03));
+        }
+      }
+    }
+  } catch {
+    // non-fatal
+  }
+
+  // 2. Probe last 0.65s before effectiveEndSec for trailing dead silence so loop snaps cleanly
+  if (meta.hasAudio && effectiveEndSec - startTrimSec >= 5.0) {
+    try {
+      const winDur = 0.65;
+      const winStart = Math.max(startTrimSec + 2.0, effectiveEndSec - winDur);
+      const { stderr } = await execFileAsync(
+        CONFIG.ffmpegBin,
+        [
+          '-hide_banner',
+          '-ss', winStart.toFixed(3),
+          '-t', winDur.toFixed(3),
+          '-i', inputPath,
+          '-vn',
+          '-af', 'silencedetect=n=-38dB:d=0.18',
+          '-f', 'null',
+          '-',
+        ],
+        { maxBuffer: 4 * 1024 * 1024, timeout: 8_000 }
+      );
+      const log = String(stderr || '');
+      const starts = [...log.matchAll(/silence_start:\s*([0-9.]+)/g)].map((m) => Number(m[1]));
+      const ends = [...log.matchAll(/silence_end:\s*([0-9.]+)/g)].map((m) => Number(m[1]));
+      if (starts.length > 0) {
+        const lastStart = starts[starts.length - 1];
+        const lastEnd = ends.length >= starts.length ? ends[ends.length - 1] : winDur;
+        if (lastEnd >= winDur - 0.06 && lastStart >= 0.08 && lastStart <= winDur - 0.16) {
+          const tailCut = Math.min(0.45, Math.max(0, winDur - lastStart - 0.04));
+          if (effectiveEndSec - tailCut - startTrimSec >= 4.0) {
+            endSec = Number((effectiveEndSec - tailCut).toFixed(3));
+          }
+        }
+      }
+    } catch {
+      // non-fatal
+    }
+  }
+
+  startTrimSec = Number(Math.min(0.58, Math.max(0, startTrimSec)).toFixed(3));
+  if (endSec - startTrimSec < 3.5) {
+    return { startTrimSec: 0, endSec: effectiveEndSec };
+  }
+  return { startTrimSec, endSec };
+}
+
 async function detectPunchlineSecond(inputPath, duration, hasAudio) {
   const fallback = Math.max(3.5, Math.min(duration - 3.5, duration * 0.56));
   if (!hasAudio || duration < 8) return Number(fallback.toFixed(2));
@@ -185,7 +273,8 @@ export async function renderVideo({
 }) {
   const tpl = getTemplate(templateId);
   const supportsPosition = ['triple_circle', 'triple_square'].includes(tpl.mode);
-  const above = supportsPosition && hookPosition === 'top';
+  const suppressHook = hookPosition === 'none';
+  const above = supportsPosition && (hookPosition === 'top' || hookPosition === 'none');
   if (above) {
     tpl.topCircle = { ...tpl.topCircle, y: 260 };
     tpl.bottomCircle = { ...tpl.bottomCircle, diameter: 370, y: 1510 };
@@ -200,8 +289,10 @@ export async function renderVideo({
   // Auto-trim Instagram darkened outro card (~last 2.8s with giant IG @handle logo) when auto-blur is active
   const outroCutSec =
     effectiveBlurMode === 'auto' ? await detectIgOutroCutSec(inputPath, meta) : null;
+  const rawEndSec = outroCutSec || meta.duration || 30;
+  const { startTrimSec, endSec: tightEndSec } = await detectDeadAirTrim(inputPath, meta, rawEndSec);
   const duration = Math.min(
-    outroCutSec || meta.duration || 30,
+    Math.max(1, tightEndSec - startTrimSec),
     CONFIG.maxVideoDurationSec
   );
 
@@ -228,7 +319,21 @@ export async function renderVideo({
     blurZones.push(...normalizeRelativeZones(tpl.blurZones, meta.width, meta.height));
   }
   if (effectiveBlurMode === 'auto') {
-    const autoZones = await detectWatermarkZones(inputPath, meta, outroCutSec);
+    const autoZones = await detectWatermarkZones(inputPath, meta, tightEndSec);
+    if (startTrimSec > 0) {
+      for (const z of autoZones) {
+        if (z.startSec != null) z.startSec = Math.max(0, z.startSec - startTrimSec);
+        if (z.endSec != null) z.endSec = Math.max(0, z.endSec - startTrimSec);
+        if (Array.isArray(z.timeWindows)) {
+          z.timeWindows = z.timeWindows
+            .map((tw) => ({
+              startSec: Math.max(0, Number(tw.startSec) - startTrimSec),
+              endSec: Math.max(0, Number(tw.endSec) - startTrimSec),
+            }))
+            .filter((tw) => tw.endSec > tw.startSec + 0.05);
+        }
+      }
+    }
     blurZones.push(...autoZones);
   }
 
@@ -248,7 +353,10 @@ export async function renderVideo({
   const inputs = [];
   const filters = [];
 
-  // Input 0: source video
+  // Input 0: source video (with dead-air start trim applied when detected)
+  if (startTrimSec > 0) {
+    inputs.push('-ss', startTrimSec.toFixed(3));
+  }
   inputs.push('-i', inputPath);
   let nextIdx = 1;
 
@@ -288,6 +396,30 @@ export async function renderVideo({
     const rrectPath = await ensureRoundedRectMask(cw, ch, cr);
     inputs.push('-loop', '1', '-t', String(duration), '-i', rrectPath);
     rrectMaskIdx = nextIdx++;
+  }
+
+  // Pre-compute smart donor crop (including 3-channel RGB donor circle alignment & Vision Auto-Frame)
+  // BEFORE allocating topMaskPath so Vision can auto-upgrade triple_circle -> triple_square when corners hold subtitles/faces!
+  const needsSmartCrop =
+    tpl.mode === 'rounded_card' ||
+    tpl.mode === 'triple_circle' ||
+    tpl.mode === 'triple_square' ||
+    tpl.mode === 'yt_reaction' ||
+    tpl.mode === 'yt_reaction_square' ||
+    tpl.mode === 'satisfying_split';
+  const precomputedSmartCrop = needsSmartCrop
+    ? await detectActiveVideoCrop(inputPath, meta, cropRegion)
+    : null;
+
+  if (precomputedSmartCrop?.rejectUnremovableBanner) {
+    throw new Error(`SKIP_BAD_DONOR: ${precomputedSmartCrop.reason || 'чужой баннер перекрывает кадр'}`);
+  }
+
+  let effectiveTemplateId = tpl.id;
+  if (tpl.mode === 'triple_circle' && cropRegion === 'auto' && precomputedSmartCrop?.preferSquare) {
+    tpl.mode = 'triple_square';
+    tpl.topCircle = { ...tpl.topCircle, radius: 56 };
+    effectiveTemplateId = 'triple_square';
   }
 
   // Optional secondary video (e.g. neutral rings in bottom circle) + masks for triple_circle / yt_reaction
@@ -365,30 +497,13 @@ export async function renderVideo({
   // Optional silent audio input if source has no audio track
   let silentAudioIdx = null;
   if (!meta.hasAudio) {
-    inputs.push('-f', 'lavfi', '-t', String(duration), '-i', 'anullsrc=channel_layout=stereo:sample_rate=44100');
+    inputs.push('-f', 'lavfi', '-t', String(duration), '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000');
     silentAudioIdx = nextIdx++;
   }
 
   const uniquifyFilter = CONFIG.enableUniquify
     ? ',eq=brightness=0.01:contrast=1.015:saturation=1.02'
     : '';
-
-  // Pre-compute smart donor crop (including 3-channel RGB donor circle alignment) ONCE before blur zones
-  // so outer header watermarks outside a detected donor circle never bleed blur padding into our circle!
-  const needsSmartCrop =
-    tpl.mode === 'rounded_card' ||
-    tpl.mode === 'triple_circle' ||
-    tpl.mode === 'triple_square' ||
-    tpl.mode === 'yt_reaction' ||
-    tpl.mode === 'yt_reaction_square' ||
-    tpl.mode === 'satisfying_split';
-  const precomputedSmartCrop = needsSmartCrop
-    ? await detectActiveVideoCrop(inputPath, meta, cropRegion)
-    : null;
-
-  if (precomputedSmartCrop?.rejectUnremovableBanner) {
-    throw new Error(`SKIP_BAD_DONOR: ${precomputedSmartCrop.reason || 'чужой баннер перекрывает кадр'}`);
-  }
 
   const viewport = visibleBox(meta, precomputedSmartCrop, tpl.mode);
   if (effectiveBlurMode === 'auto') {
@@ -697,11 +812,12 @@ export async function renderVideo({
 
   // Profiles choose a position. The hook itself is generated for each clip.
   if (
-    tpl.mode === 'triple_circle' ||
-    tpl.mode === 'triple_square' ||
-    tpl.mode === 'yt_reaction' ||
-    tpl.mode === 'yt_reaction_square' ||
-    tpl.mode === 'rounded_card'
+    !suppressHook &&
+    (tpl.mode === 'triple_circle' ||
+      tpl.mode === 'triple_square' ||
+      tpl.mode === 'yt_reaction' ||
+      tpl.mode === 'yt_reaction_square' ||
+      tpl.mode === 'rounded_card')
   ) {
     const hookLines = await pickContextualHookLinesAsync(caption, sourceId, inputPath, duration);
     const fontPath = findBoldFontPath();
@@ -776,12 +892,24 @@ export async function renderVideo({
     filters.push(`[orig_a][rsfx]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]`);
     audioMap = '[aout]';
   }
+  if (meta.hasAudio || audioMap === '[aout]') {
+    const rawAudioRef = audioMap.startsWith('[') ? audioMap : `[${audioMap}]`;
+    filters.push(
+      `${rawAudioRef}highpass=f=45,loudnorm=I=-14:TP=-1.0:LRA=11,aresample=48000,atrim=0:${duration.toFixed(3)},asetpts=PTS-STARTPTS[amaster]`
+    );
+    audioMap = '[amaster]';
+  }
 
-  // Keep rendered file safely under Telegram's 50 MB sendVideo limit (~42 MB ceiling)
-  const maxVideoKbps = Math.min(
-    4500,
-    Math.max(850, Math.floor((42 * 8192) / Math.max(8, duration)) - 140)
-  );
+  // Keep final file safely under Telegram's 50 MB sendVideo limit (~42 MB ceiling).
+  // When playerokDecision follows in pass 2, render baseRenderPath as a visually lossless CRF 15 intermediate
+  // so zero multi-generation compression artifacts accumulate.
+  const isIntermediateBase = Boolean(playerokDecision);
+  const maxVideoKbps = isIntermediateBase
+    ? 16000
+    : Math.min(9500, Math.max(850, Math.floor((42 * 8192) / Math.max(8, duration)) - 200));
+  const targetCrf = isIntermediateBase
+    ? 15
+    : Math.min(18, Number(CONFIG.ffmpegCrf) || 18);
   const args = [
     '-y',
     ...inputs,
@@ -792,14 +920,18 @@ export async function renderVideo({
     '-threads', '2',
     '-c:v', 'libx264',
     '-preset', CONFIG.ffmpegPreset,
-    '-crf', String(CONFIG.ffmpegCrf),
+    '-crf', String(targetCrf),
     '-maxrate', `${maxVideoKbps}k`,
     '-bufsize', `${maxVideoKbps * 2}k`,
     '-pix_fmt', 'yuv420p',
+    '-colorspace', 'bt709',
+    '-color_primaries', 'bt709',
+    '-color_trc', 'bt709',
+    '-color_range', 'tv',
     '-r', String(outFps),
     '-c:a', 'aac',
-    '-b:a', '128k',
-    '-ar', '44100',
+    '-b:a', '192k',
+    '-ar', '48000',
     '-ac', '2',
     '-movflags', '+faststart',
     '-map_metadata', '-1',
@@ -847,7 +979,7 @@ export async function renderVideo({
 
       return {
         outputPath,
-        templateId: tpl.id,
+        templateId: effectiveTemplateId,
         bannerPath: playerokDecision.bannerPath,
         duration: finalDuration,
         width: outW,
@@ -871,7 +1003,7 @@ export async function renderVideo({
 
   return {
     outputPath,
-    templateId: tpl.id,
+    templateId: effectiveTemplateId,
     bannerPath,
     duration,
     width: outW,

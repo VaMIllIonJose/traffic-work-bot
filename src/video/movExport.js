@@ -9,9 +9,9 @@ import { addMovTracks, MOV_RESERVE } from './movTracks.js';
 
 const run = promisify(execFile);
 export const devices = [
-  { name: 'iPhone 13 mini', crf: 23, max: 6000, make: 'Apple', model: 'iPhone 13 mini', software: '17.5.1', audioRate: 48000, audioBitrate: '128k' },
-  { name: 'iPhone 15 Pro', crf: 20, max: 9000, make: 'Apple', model: 'iPhone 15 Pro', software: '18.1', audioRate: 48000, audioBitrate: '160k' },
-  { name: 'Универсальный', crf: 25, max: 4500, make: '', model: '', software: '', audioRate: 44100, audioBitrate: '112k' },
+  { name: 'iPhone 13 mini', crf: 20, max: 8000, make: 'Apple', model: 'iPhone 13 mini', software: '17.5.1', audioRate: 48000, audioBitrate: '160k' },
+  { name: 'iPhone 15 Pro', crf: 18, max: 10000, make: 'Apple', model: 'iPhone 15 Pro', software: '18.1', audioRate: 48000, audioBitrate: '192k' },
+  { name: 'Универсальный', crf: 21, max: 7500, make: '', model: '', software: '', audioRate: 48000, audioBitrate: '160k' },
 ];
 export const places = [
   ['Без гео', ''], ['Лос-Анджелес', '+34.0522-118.2437/'],
@@ -36,7 +36,7 @@ export async function exportMov(file, dir, deviceIndex, placeIndex) {
 }
 
 export async function exportMovWithReport(file, dir, deviceIndex, placeIndex) {
-  const device = devices[deviceIndex] || devices[0];
+  const device = devices[deviceIndex ?? 1] || devices[1];
   const [city, geo] = places[placeIndex] || places[0];
   const src = await probeVideo(file.path);
   const srcHash = await shortSha256(file.path);
@@ -62,7 +62,7 @@ export async function exportMovWithReport(file, dir, deviceIndex, placeIndex) {
       '-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1',
       '-c:v', 'libx265', '-preset', 'veryfast', '-x265-params', 'pools=2:frame-threads=2:log-level=error',
       '-crf', String(device.crf), '-maxrate', `${rate}k`, '-bufsize', `${rate * 2}k`, '-tag:v', 'hvc1',
-      '-vf','scale=out_color_matrix=bt709','-colorspace','bt709','-color_trc','bt709','-color_primaries','bt709','-pix_fmt', 'yuv420p',
+      '-vf','scale=out_color_matrix=bt709','-colorspace','bt709','-color_trc','bt709','-color_primaries','bt709','-color_range','tv','-pix_fmt', 'yuv420p',
       '-c:a', 'aac', '-ar', String(device.audioRate), '-b:a', device.audioBitrate,
       '-movflags', '+use_metadata_tags','-moov_size',String(MOV_RESERVE),
       ...(device.make ? ['-metadata:s:v:0', 'handler_name=Core Media Video', '-metadata:s:a:0', 'handler_name=Core Media Audio'] : []),

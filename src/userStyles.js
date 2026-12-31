@@ -184,6 +184,6 @@ export function getHookPosition(chatId, profileId = getActiveProfileId(chatId)) 
 }
 
 export function setHookPosition(chatId, position, profileId = getActiveProfileId(chatId)) {
-  if (!['between', 'top'].includes(position)) throw new Error('Выбери положение надписи');
+  if (!['between', 'top', 'none'].includes(position)) throw new Error('Выбери положение надписи');
   setSetting(`style_hook_position_${styleKey(chatId, profileId)}`, position);
 }

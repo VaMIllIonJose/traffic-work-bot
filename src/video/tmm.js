@@ -31,7 +31,7 @@ export function tmmContact() {
 }
 
 export function tmmLayout(template, options = {}) {
-  const above = options.hookPosition === 'top';
+  const above = options.hookPosition === 'top' || options.hookPosition === 'none';
   const w = GLASS_W;
   const h = GLASS_H;
   const x = Math.round((1080 - w) / 2); // 150
@@ -224,27 +224,39 @@ async function ensureLiquidGlassAssets() {
 // Vector overlay rendered by libass: animated paper plane (clipped to the glossy orb) + crisp typography.
 const VARIANT_UNIQUIFY = [
   {
+    geoFilter: 'scale=1092:1942:flags=lanczos,crop=1080:1920:4:8,setsar=1',
     eq: 'brightness=0.012:contrast=1.02:saturation=1.03',
     noise: 'alls=2:allf=t+u',
     audioRate: 48000,
-    audioBitrate: '128k',
-    pitchMult: 1.004,
+    audioBitrate: '192k',
+    pitchMult: 1.018,
+    audioEq: 'equalizer=f=320:t=q:w=1.2:g=1.4,equalizer=f=2400:t=q:w=1.4:g=-1.3,equalizer=f=6200:t=q:w=1.5:g=1.2',
+    roomNoiseColor: 'pink',
+    roomNoiseAmp: 0.0015,
     wmPos: [448, 1782],
   },
   {
+    geoFilter: 'scale=1100:1956:flags=lanczos,crop=1080:1920:14:16,setsar=1',
     eq: 'brightness=-0.010:contrast=1.03:saturation=0.98',
     noise: 'alls=3:allf=t',
-    audioRate: 44100,
-    audioBitrate: '144k',
-    pitchMult: 0.996,
+    audioRate: 48000,
+    audioBitrate: '160k',
+    pitchMult: 0.981,
+    audioEq: 'equalizer=f=240:t=q:w=1.3:g=-1.4,equalizer=f=1850:t=q:w=1.2:g=1.5,equalizer=f=5400:t=q:w=1.4:g=-1.1',
+    roomNoiseColor: 'brown',
+    roomNoiseAmp: 0.0018,
     wmPos: [486, 1756],
   },
   {
+    geoFilter: 'scale=1108:1970:flags=lanczos,crop=1080:1920:22:20,setsar=1',
     eq: 'brightness=0.018:contrast=0.99:saturation=1.05',
     noise: 'alls=2:allf=u',
     audioRate: 48000,
-    audioBitrate: '112k',
-    pitchMult: 1.006,
+    audioBitrate: '176k',
+    pitchMult: 1.024,
+    audioEq: 'equalizer=f=420:t=q:w=1.1:g=-1.2,equalizer=f=3100:t=q:w=1.3:g=1.6,equalizer=f=7500:t=q:w=1.5:g=1.3',
+    roomNoiseColor: 'pink',
+    roomNoiseAmp: 0.0013,
     wmPos: [412, 1804],
   },
 ];
@@ -334,9 +346,10 @@ async function glassGraph({ input, meta, index, template, options, contact, cwd,
 
   const uniq = VARIANT_UNIQUIFY[index] || VARIANT_UNIQUIFY[0];
   const enableExpr = `enable='gte(t,${begin.toFixed(3)})'`;
+  const geoShift = preview ? '' : `,${uniq.geoFilter}`;
   const frameUniqFilter = preview ? 'null' : `eq=${uniq.eq},noise=${uniq.noise}`;
   filters.push(
-    `[${video}]fps=30,tpad=stop_mode=clone:stop=2,trim=end_frame=${Math.round(duration*30)},split=2[vbase][vforglass]`,
+    `[${video}]fps=30${geoShift},tpad=stop_mode=clone:stop=2,trim=end_frame=${Math.round(duration*30)},split=2[vbase][vforglass]`,
     `[vforglass]crop=${GLASS_W}:${GLASS_H}:${px}:${py},format=rgb24[gcrop]`,
     `[${xmapIdx}:v]loop=loop=-1:size=1:start=0,setpts=PTS-STARTPTS[xm]`,
     `[${ymapIdx}:v]loop=loop=-1:size=1:start=0,setpts=PTS-STARTPTS[ym]`,
@@ -370,13 +383,16 @@ export async function renderTmmPreview(outputPath, template, options) {
     const { sources, filters } = await glassGraph({
       input, meta, template, options, index: 0, preview: true, cwd, glassAssets,
     });
-    const rate = Math.min(4500, Math.floor(42 * 8192 / meta.duration) - 192);
+    const rate = Math.min(8500, Math.floor(42 * 8192 / meta.duration) - 200);
     if (rate < 550) throw new Error('Слишком длинное видео для отправки в Telegram');
+    const previewCrf = Math.min(18, Number(CONFIG.ffmpegCrf) || 18);
     await run(CONFIG.ffmpegBin, [
       '-nostdin', '-v', 'error', '-y', ...sources, '-filter_complex_threads', '2', '-filter_complex', filters.join(';'),
       '-map', '[out]', '-map', '0:a:0?', '-c:a', 'copy',
-      '-c:v', 'libx264', '-threads', '2', '-preset', CONFIG.ffmpegPreset, '-crf', String(CONFIG.ffmpegCrf),
-      '-maxrate', rate + 'k', '-bufsize', rate * 2 + 'k', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', output,
+      '-c:v', 'libx264', '-threads', '2', '-preset', CONFIG.ffmpegPreset, '-crf', String(previewCrf),
+      '-maxrate', rate + 'k', '-bufsize', rate * 2 + 'k', '-pix_fmt', 'yuv420p',
+      '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
+      '-movflags', '+faststart', output,
     ], { cwd, timeout: 300000, maxBuffer: 2 ** 20 });
   } finally {
     await fs.rm(cwd, { force: true, recursive: true });
@@ -390,26 +406,33 @@ async function encode(input, output, meta, index, template, options, contact, cw
   const { sources, filters, duration } = contact
     ? await glassGraph({input, meta, index, template, options, contact, cwd, glassAssets})
     : { sources: ['-i', input], duration: meta.duration,
-        filters: [`[0:v]fps=30,eq=${uniq.eq},noise=${uniq.noise}[out]`] };
-  // Subtle unique audio fingerprint per variant (different sample rate, bitrate, and ±0.5% pitch).
+        filters: [`[0:v]fps=30,${uniq.geoFilter},eq=${uniq.eq},noise=${uniq.noise}[out]`] };
+  // Distinct anti-ACRCloud acoustic signature per variant: ±1.8–2.4% formant/pitch shift,
+  // 3-band parametric EQ, subtle organic room-tone noise bed, and -14 LUFS loudness mastering.
   let finalAudioMap = audio;
   if (meta.hasAudio) {
     const srcAudioLabel = audio === '[mix]' ? '[mix]' : '[0:a]';
     const pitchedRate = Math.round(uniq.audioRate * uniq.pitchMult);
-    const invTempo = (1 / uniq.pitchMult).toFixed(4);
+    const invTempo = (1 / uniq.pitchMult).toFixed(5);
+    const noiseSeed = 1000 + index * 7919 + Math.floor(Math.random() * 5000);
+    const durStr = duration.toFixed(3);
     filters.push(
-      `${srcAudioLabel}aresample=${uniq.audioRate},asetrate=${pitchedRate},aresample=${uniq.audioRate},atempo=${invTempo}[auniq]`
+      `anoisesrc=color=${uniq.roomNoiseColor}:r=${uniq.audioRate}:a=${uniq.roomNoiseAmp}:d=${durStr}:s=${noiseSeed},aformat=channel_layouts=stereo[amb_${index}]`,
+      `${srcAudioLabel}aresample=${uniq.audioRate},asetrate=${pitchedRate},aresample=${uniq.audioRate},atempo=${invTempo},${uniq.audioEq},aformat=channel_layouts=stereo[avoice_${index}]`,
+      `[avoice_${index}][amb_${index}]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,loudnorm=I=-14:TP=-1.0:LRA=11,aresample=${uniq.audioRate},atrim=0:${durStr},asetpts=PTS-STARTPTS[auniq]`
     );
     finalAudioMap = '[auniq]';
   }
 
   const fakeDate = randomAppleCreationTime(index);
-  const rate = Math.min(6500, Math.floor(42 * 8192 / duration) - 192);
+  const rate = Math.min(9500, Math.floor(42 * 8192 / duration) - 200);
   if (rate < 550) throw new Error('Слишком длинное видео для отправки в Telegram');
   const args = ['-nostdin', '-v', 'error', '-y', ...sources, '-filter_complex_threads', '2', '-filter_complex', filters.join(';'),
     '-map', '[out]', ...(meta.hasAudio ? ['-map', finalAudioMap, '-c:a', 'aac', '-b:a', uniq.audioBitrate, '-ar', String(uniq.audioRate)] : ['-an']),
-    '-c:v', 'libx264', '-threads', '2', '-preset', CONFIG.ffmpegPreset, '-crf', String(19 + index), '-maxrate', rate + 'k', '-bufsize', rate * 2 + 'k',
-    '-pix_fmt', 'yuv420p', '-movflags', '+faststart',
+    '-c:v', 'libx264', '-threads', '2', '-preset', CONFIG.ffmpegPreset, '-crf', String(18 + index), '-maxrate', rate + 'k', '-bufsize', rate * 2 + 'k',
+    '-pix_fmt', 'yuv420p',
+    '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
+    '-movflags', '+faststart',
     '-map_metadata', '-1',
     '-metadata', `creation_time=${fakeDate}`,
     '-metadata:s:v:0', `creation_time=${fakeDate}`,

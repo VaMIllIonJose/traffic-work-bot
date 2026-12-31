@@ -462,6 +462,7 @@ export async function claimViralVideosForUser({
       likes: c.likes || 0,
       comments: c.comments || 0,
       shares: c.shares || 0,
+      durationSeconds: c.durationSeconds || c.duration || 0,
     });
   };
   const freshAll = candidates

@@ -252,6 +252,12 @@ export async function applyPlayerokStandardOverlay({
     ? ['-loop', '1', '-t', String(baseMeta.duration.toFixed(2)), '-i', standardPath]
     : ['-stream_loop', '-1', '-i', standardPath];
 
+  const maxKbps = Math.min(
+    9500,
+    Math.max(850, Math.floor((42 * 8192) / Math.max(8, baseMeta.duration)) - 200)
+  );
+  const targetCrf = Math.min(18, Number(CONFIG.ffmpegCrf) || 18);
+
   await runFfmpeg([
     '-y',
     '-i', baseVideoPath,
@@ -263,14 +269,18 @@ export async function applyPlayerokStandardOverlay({
     '-threads', '2',
     '-c:v', 'libx264',
     '-preset', CONFIG.ffmpegPreset,
-    '-crf', String(CONFIG.ffmpegCrf),
-    '-maxrate', '4500k',
-    '-bufsize', '9000k',
+    '-crf', String(targetCrf),
+    '-maxrate', `${maxKbps}k`,
+    '-bufsize', `${maxKbps * 2}k`,
     '-pix_fmt', 'yuv420p',
+    '-colorspace', 'bt709',
+    '-color_primaries', 'bt709',
+    '-color_trc', 'bt709',
+    '-color_range', 'tv',
     '-r', String(outFps),
     '-c:a', 'aac',
-    '-b:a', '128k',
-    '-ar', '44100',
+    '-b:a', '192k',
+    '-ar', '48000',
     '-ac', '2',
     '-movflags', '+faststart',
     '-map_metadata', '-1',
@@ -316,14 +326,14 @@ export async function applyPlayerokMidroll({
     ? `scale=${Math.min(outW - 80, 960)}:${Math.round(outH * 0.45)}:force_original_aspect_ratio=decrease`
     : `scale=${outW}:${outH}:force_original_aspect_ratio=decrease`;
   const midAudioSegment = midMeta.hasAudio
-    ? `[1:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=duration=${M},asetpts=PTS-STARTPTS[a2]`
-    : `anullsrc=channel_layout=stereo:sample_rate=44100,atrim=duration=${M},asetpts=PTS-STARTPTS[a2]`;
+    ? `[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=duration=${M},asetpts=PTS-STARTPTS[a2]`
+    : `anullsrc=channel_layout=stereo:sample_rate=48000,atrim=duration=${M},asetpts=PTS-STARTPTS[a2]`;
 
   // Clean 3-segment freeze-frame + midroll overlay + concat graph
   const filters = [
     // Normalize base video and audio
     `[0:v]fps=${outFps},scale=${outW}:${outH}:force_original_aspect_ratio=increase,crop=${outW}:${outH},setsar=1,split=3[bv1][bv_f][bv2]`,
-    `[0:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,asplit=2[ba1][ba2]`,
+    `[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asplit=2[ba1][ba2]`,
 
     // Segment 1: 0 -> T
     `[bv1]trim=start=0:end=${T},setpts=PTS-STARTPTS[v1]`,
@@ -345,6 +355,13 @@ export async function applyPlayerokMidroll({
 
   const midInputArgs = isImage ? ['-loop', '1', '-t', String(M), '-i', midrollPath] : ['-i', midrollPath];
 
+  const totalDur = baseMeta.duration + M;
+  const maxKbps = Math.min(
+    9500,
+    Math.max(850, Math.floor((42 * 8192) / Math.max(8, totalDur)) - 200)
+  );
+  const targetCrf = Math.min(18, Number(CONFIG.ffmpegCrf) || 18);
+
   await runFfmpeg([
     '-y',
     '-i', baseVideoPath,
@@ -354,14 +371,18 @@ export async function applyPlayerokMidroll({
     '-map', '[aout]',
     '-c:v', 'libx264',
     '-preset', CONFIG.ffmpegPreset,
-    '-crf', String(CONFIG.ffmpegCrf),
-    '-maxrate', '4500k',
-    '-bufsize', '9000k',
+    '-crf', String(targetCrf),
+    '-maxrate', `${maxKbps}k`,
+    '-bufsize', `${maxKbps * 2}k`,
     '-pix_fmt', 'yuv420p',
+    '-colorspace', 'bt709',
+    '-color_primaries', 'bt709',
+    '-color_trc', 'bt709',
+    '-color_range', 'tv',
     '-r', String(outFps),
     '-c:a', 'aac',
-    '-b:a', '128k',
-    '-ar', '44100',
+    '-b:a', '192k',
+    '-ar', '48000',
     '-ac', '2',
     '-movflags', '+faststart',
     '-map_metadata', '-1',
